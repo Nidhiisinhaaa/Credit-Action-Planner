@@ -4,7 +4,8 @@ Pure Python, deterministic, no framework imports, no system clock.
 "today" is always passed in. All money is Decimal (rupees).
 
 Allocation order:
-  1. Overdue amounts, oldest due date first.
+  1. Overdue amounts, oldest overdue_since first; accounts without it follow,
+     ordered by due_date.
   2. Current EMIs and minimum dues, earliest due date first.
   3. Card utilisation: highest-utilisation card down to the next threshold
      below it (75%, 50%, 30%), repeat until all cards <= 30% or cash runs out.
@@ -42,6 +43,7 @@ class Card:
     due_date: date
     statement_date: date
     interest_rate: Decimal  # annual %, e.g. 36
+    overdue_since: Optional[date] = None  # when the overdue amount first fell due
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,7 @@ class Loan:
     overdue_amount: Decimal
     due_date: date
     interest_rate: Decimal
+    overdue_since: Optional[date] = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +161,11 @@ def _util_do_by(card: Card, today: date) -> date:
     return max(target, today)
 
 
+def _overdue_key(acct) -> tuple:
+    """Oldest overdue_since first; accounts without it follow, by due_date."""
+    return (acct.overdue_since is None, acct.overdue_since or acct.due_date)
+
+
 def _validate(inp: PlanInput) -> None:
     if inp.cash_available < 0:
         raise ValueError("cash_available cannot be negative")
@@ -171,6 +179,9 @@ def _validate(inp: PlanInput) -> None:
         for f in ("emi", "overdue_amount", "interest_rate"):
             if getattr(ln, f) < 0:
                 raise ValueError(f"{ln.name}: {f} cannot be negative")
+    for acct in [*inp.cards, *inp.loans]:
+        if acct.overdue_since is not None and acct.overdue_since > inp.today:
+            raise ValueError(f"{acct.name}: overdue_since cannot be later than today")
     names = [c.name for c in inp.cards] + [ln.name for ln in inp.loans]
     if len(names) != len(set(names)):
         raise ValueError("account names must be unique")
@@ -184,9 +195,9 @@ def _diagnose(inp: PlanInput, shortfall: Decimal) -> list[DiagnosisItem]:
     def add(category: int, item: DiagnosisItem) -> None:
         items.append((item.severity, category, item))
 
-    overdue = [(a.name, a.overdue_amount, a.due_date) for a in [*inp.cards, *inp.loans]
-               if a.overdue_amount > 0]
-    for name, amt, _ in sorted(overdue, key=lambda x: x[2]):
+    overdue = sorted((a for a in [*inp.cards, *inp.loans] if a.overdue_amount > 0),
+                     key=_overdue_key)
+    for name, amt in ((a.name, a.overdue_amount) for a in overdue):
         add(0, DiagnosisItem(
             "overdue", f"{format_inr(amt)} overdue on {name}",
             "Missed payments are reported to credit bureaus and are widely seen as the "
@@ -273,9 +284,9 @@ def build_plan(inp: PlanInput) -> Plan:
 
     required_total = ZERO
 
-    # Step 1: overdue amounts, oldest due date first.
+    # Step 1: overdue amounts, oldest first (overdue_since, else due_date after dated ones).
     overdue = sorted((a for a in [*inp.cards, *inp.loans] if a.overdue_amount > 0),
-                     key=lambda a: (a.due_date, -a.interest_rate, order[a.name]))
+                     key=lambda a: (*_overdue_key(a), -a.interest_rate, order[a.name]))
     for acct in overdue:
         before = card_util(acct.name)
         paid, required = pay_card_or_loan(acct.name, acct.overdue_amount)

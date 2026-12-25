@@ -14,7 +14,7 @@ No login, dummy data only.
 
 ## Engine rules (engine.py)
 - No framework imports, no system clock. `today` is an input. Deterministic. Money is Decimal.
-- Order: 1) overdue, oldest due date first; 2) EMIs + minimum dues, earliest due date first;
+- Order: 1) overdue, oldest `overdue_since` first, accounts without it after, by due_date; 2) EMIs + minimum dues, earliest due date first;
   3) utilisation: highest-util card down to next threshold (75/50/30%), repeat until all <=30%
   or cash runs out, ties by higher interest; 4) leftover = unallocated + suggestion.
 - Every card payment (overdue, min due, extra) reduces its balance. Never pay > cash or > balance.
@@ -24,6 +24,7 @@ No login, dummy data only.
 - Zero limit/balance, no cards, no cash must not crash. Zero-limit cards excluded from utilisation.
 - Overdue do_by = today. EMI/min due do_by = due_date (or today if past).
 - Overdue amounts are separate from minimum_due and the current EMI.
+- `overdue_since` (optional, cards and loans) later than today -> ValueError.
 
 ## Product rules (added after plan review)
 1. Dates: `today` is passed into the engine; never read the clock in engine.py. Utilisation
@@ -39,12 +40,13 @@ No login, dummy data only.
 - LLM explanations get only the finished plan, cannot change amounts/order/dates; template fallback.
 
 ## Workflow
-- One branch per phase (phase-N-name). Never commit to main. No remote yet -> no PRs.
+- One branch per phase (phase-N-name), one PR per phase into main on
+  github.com/Nidhiisinhaaa/Credit-Action-Planner. Never commit/push to main; user merges. No gh CLI: open PRs via API/web.
 - No deploys or deletions without asking. Few dependencies, no extra abstractions.
 - After each phase: run tests, update this file, report, STOP until user says "next".
 
 ## Phases
-1. Engine and tests  <- DONE (branch phase-1-engine, 34 tests passing)
+1. Engine and tests  <- DONE (branch phase-1-engine, 38 tests, PR open)
 2. API and sample profiles  <- NEXT
 3. Input, diagnosis and plan screens
 4. What-if and tracking

@@ -12,17 +12,17 @@ TODAY = date(2027, 1, 5)
 
 
 def card(name, balance, limit, rate="36", minimum_due="0", overdue="0",
-         due=date(2027, 2, 5), statement=date(2027, 1, 20)):
+         due=date(2027, 2, 5), statement=date(2027, 1, 20), since=None):
     return Card(
         name=name, limit=D(limit), balance=D(balance), minimum_due=D(minimum_due),
         overdue_amount=D(overdue), due_date=due, statement_date=statement,
-        interest_rate=D(rate),
+        interest_rate=D(rate), overdue_since=since,
     )
 
 
-def loan(name, emi="0", overdue="0", due=date(2027, 1, 10), rate="14"):
+def loan(name, emi="0", overdue="0", due=date(2027, 1, 10), rate="14", since=None):
     return Loan(name=name, emi=D(emi), overdue_amount=D(overdue), due_date=due,
-                interest_rate=D(rate))
+                interest_rate=D(rate), overdue_since=since)
 
 
 def base_cards():
@@ -132,6 +132,40 @@ def test_overdue_paid_oldest_due_date_first():
     plan = plan_for("1500", cards=[], loans=loans)
     assert [(a.account, a.amount) for a in plan.actions if a.type == "pay_overdue"] == \
         [("Older", D("1000")), ("Newer", D("500"))]
+
+
+def test_overdue_since_beats_due_date_when_orders_disagree():
+    # By due_date "Phone" looks older; by overdue_since "Car" has been late longer.
+    loans = [loan("Phone", overdue="1000", due=date(2026, 11, 1), since=date(2026, 12, 20)),
+             loan("Car", overdue="1000", due=date(2026, 12, 15), since=date(2026, 10, 1))]
+    plan = plan_for("1500", cards=[], loans=loans)
+    assert [(a.account, a.amount) for a in plan.actions if a.type == "pay_overdue"] == \
+        [("Car", D("1000")), ("Phone", D("500"))]
+
+
+def test_missing_overdue_since_goes_after_dated_accounts():
+    loans = [loan("Undated", overdue="1000", due=date(2026, 6, 1)),
+             loan("Dated", overdue="1000", due=date(2027, 1, 1), since=date(2026, 12, 30))]
+    cards = [card("Card A", "5000", "50000", overdue="1000", due=date(2026, 9, 1))]
+    plan = plan_for("10000", cards=cards, loans=loans)
+    assert [a.account for a in plan.actions if a.type == "pay_overdue"] == \
+        ["Dated", "Undated", "Card A"]
+
+
+def test_overdue_since_orders_diagnosis_too():
+    loans = [loan("Phone", overdue="1000", due=date(2026, 11, 1), since=date(2026, 12, 20)),
+             loan("Car", overdue="1000", due=date(2026, 12, 15), since=date(2026, 10, 1))]
+    overdue = [d for d in plan_for("0", cards=[], loans=loans).diagnosis if d.code == "overdue"]
+    assert "Car" in overdue[0].issue and "Phone" in overdue[1].issue
+
+
+def test_future_overdue_since_rejected():
+    with pytest.raises(ValueError):
+        plan_for("1000", cards=[], loans=[loan("L", overdue="100", since=date(2027, 1, 6))])
+    with pytest.raises(ValueError):
+        plan_for("1000", cards=[card("C", "100", "1000", overdue="100", since=date(2027, 2, 1))])
+    # today itself is allowed
+    plan_for("1000", cards=[], loans=[loan("L", overdue="100", since=TODAY)])
 
 
 def test_dues_paid_earliest_due_date_first_after_overdue():
