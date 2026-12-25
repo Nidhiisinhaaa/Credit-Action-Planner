@@ -55,6 +55,5 @@ Ranked, dated action plan in rupees for Indian borrowers. Interview demo 7 Jan 2
 3. Input, diagnosis and plan screens  <- NEXT
 4. What-if and tracking
 5. AI explanations, README, 5-minute demo script
-
 Test notes: engine base cards A 45k/50k (36%), B 40k/1L (42%), C 20k/1L (30%), TODAY 2027-01-05;
 "overdue loan EMI" tests use overdue_amount=8000, emi=0. API tests use today 2027-01-07.
