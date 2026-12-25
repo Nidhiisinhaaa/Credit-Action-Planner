@@ -1,30 +1,34 @@
 # Credit Action Planner
 
 "I have ₹X this month. What should I do with it to help my credit score most?"
-Returns a ranked, dated action plan in rupees for Indian borrowers. Interview demo on 7 Jan 2027.
-No login, dummy data only.
+Ranked, dated action plan in rupees for Indian borrowers. Interview demo 7 Jan 2027. No login, dummy data.
 
 ## Stack
-- backend/: Django + DRF, SQLite, pytest. Engine is pure Python: `backend/planner/engine.py`
+- backend/: Django 5.2 + DRF 3.16, SQLite (no models), pytest + pytest-django
 - frontend/: React + Vite + TypeScript + Tailwind, mobile-first (from Phase 3)
 
 ## Commands (from backend/)
 - Setup: `python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt`
-- Tests: `.venv/Scripts/python -m pytest -q`
+- Tests: `.venv/Scripts/python -m pytest -q`   Server: `.venv/Scripts/python manage.py runserver`
 
-## Engine rules (engine.py)
+## API (planner/views.py, serializers.py, profiles.py)
+- GET /api/profiles: 3 sample profiles {id,name,description,note,input}; dates relative to server today.
+- POST /api/plan: profile-shaped input (+ optional `today`, else IST date) -> plan JSON with
+  actions, diagnosis, notes, impact_note. Money as "20000.00" strings, utilisation as "42.0".
+- 400 errors are DRF field-level: {"cards": [{}, {"balance": ["..."]}]}. Names unique (case-insensitive).
+
+## Engine rules (planner/engine.py)
 - No framework imports, no system clock. `today` is an input. Deterministic. Money is Decimal.
-- Order: 1) overdue, oldest `overdue_since` first, accounts without it after, by due_date; 2) EMIs + minimum dues, earliest due date first;
-  3) utilisation: highest-util card down to next threshold (75/50/30%), repeat until all <=30%
-  or cash runs out, ties by higher interest; 4) leftover = unallocated + suggestion.
-- Every card payment (overdue, min due, extra) reduces its balance. Never pay > cash or > balance.
-- Steps 1+2 not covered -> `shortfall` + "contact lender before due date" action.
-- Utilisation card != highest-interest card -> trade-off note in `plan.notes`.
-- >=3 applications in 6 months -> pause action. Each report issue -> dispute action.
+- Order: 1) overdue, oldest `overdue_since` first, accounts without it after, by due_date;
+  2) EMIs + minimum dues, earliest due date first; 3) utilisation: highest-util card down to next
+  threshold (75/50/30%), repeat until all <=30% or cash runs out, ties by higher interest;
+  4) leftover = unallocated + suggestion.
+- Every card payment reduces its balance. Never pay > cash or > balance. Overdue is separate from
+  minimum_due/EMI. `overdue_since` later than today -> ValueError (API: field error).
+- Steps 1+2 not covered -> `shortfall` + "contact lender" action. Util card != highest-interest
+  card -> trade-off note. >=3 applications -> pause action. Each report issue -> dispute action.
 - Zero limit/balance, no cards, no cash must not crash. Zero-limit cards excluded from utilisation.
 - Overdue do_by = today. EMI/min due do_by = due_date (or today if past).
-- Overdue amounts are separate from minimum_due and the current EMI.
-- `overdue_since` (optional, cards and loans) later than today -> ValueError.
 
 ## Product rules (added after plan review)
 1. Dates: `today` is passed into the engine; never read the clock in engine.py. Utilisation
@@ -40,18 +44,17 @@ No login, dummy data only.
 - LLM explanations get only the finished plan, cannot change amounts/order/dates; template fallback.
 
 ## Workflow
-- One branch per phase (phase-N-name), one PR per phase into main on
-  github.com/Nidhiisinhaaa/Credit-Action-Planner. Never commit/push to main; user merges. No gh CLI: open PRs via API/web.
+- One branch + one PR per phase into main (github.com/Nidhiisinhaaa/Credit-Action-Planner).
+  Never commit/push to main; user merges. No gh CLI: open PRs via GitHub API with git's credential.
 - No deploys or deletions without asking. Few dependencies, no extra abstractions.
 - After each phase: run tests, update this file, report, STOP until user says "next".
 
 ## Phases
-1. Engine and tests  <- DONE (branch phase-1-engine, 38 tests, PR open)
-2. API and sample profiles  <- NEXT
-3. Input, diagnosis and plan screens
+1. Engine and tests  <- DONE (merged, PR #1)
+2. API and sample profiles  <- DONE on phase-2-api (67 tests), PR open
+3. Input, diagnosis and plan screens  <- NEXT
 4. What-if and tracking
 5. AI explanations, README, 5-minute demo script
 
-## Test fixture notes
-- Base cards: A 45k/50k (36%), B 40k/1L (42%), C 20k/1L (30%). TODAY = 2027-01-05.
-- "Overdue loan EMI" tests use a loan with overdue_amount=8000 and emi=0 (no current EMI).
+Test notes: engine base cards A 45k/50k (36%), B 40k/1L (42%), C 20k/1L (30%), TODAY 2027-01-05;
+"overdue loan EMI" tests use overdue_amount=8000, emi=0. API tests use today 2027-01-07.

@@ -129,6 +129,12 @@ def format_inr(amount: Decimal) -> str:
     return sign + text
 
 
+def _rate(r: Decimal) -> str:
+    """36.00 -> '36', 13.50 -> '13.5'."""
+    text = format(Decimal(r), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
 def _pct(balance: Decimal, limit: Decimal) -> Optional[Decimal]:
     if limit <= 0:
         return None
@@ -370,7 +376,7 @@ def build_plan(inp: PlanInput) -> Plan:
         notes.append(
             f"Trade-off: we put extra money on {first_util_card} because it is the most "
             f"heavily used card, and high usage is usually the bigger concern for lenders. {hr.name} "
-            f"charges the highest interest ({hr.interest_rate}% a year), so paying it first "
+            f"charges the highest interest ({_rate(hr.interest_rate)}% a year), so paying it first "
             "would save more interest but help utilisation less.")
 
     # Non-payment actions.
@@ -404,7 +410,7 @@ def build_plan(inp: PlanInput) -> Plan:
                      key=lambda c: (c.interest_rate, -order[c.name]), default=None)
         if target:
             reason = (f"All dues are covered and every card is at or below 30%. Put this "
-                      f"toward {target.name} (highest interest at {target.interest_rate}%) "
+                      f"toward {target.name} (highest interest at {_rate(target.interest_rate)}%) "
                       "or keep it as a buffer for next month's dues.")
         else:
             reason = ("Nothing else needs paying right now. Keep it as a buffer so next "
