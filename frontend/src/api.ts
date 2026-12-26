@@ -123,3 +123,27 @@ export async function fetchPlan(body: PlanRequest, signal?: AbortSignal): Promis
   if (!res.ok) throw failure(res)
   return { ok: true, plan: await res.json() }
 }
+
+// ---------------------------------------------------------------- "Explain simply"
+
+export type Language = 'en' | 'hi'
+
+export interface Explanation {
+  language: Language
+  source: 'ai' | 'template'
+  summary: string
+  steps: { rank: number; text: string }[]
+  note: string
+}
+
+/** Sends only the finished plan. The server never fails this: it falls back to template text. */
+export async function fetchExplanation(plan: Plan, language: Language, signal?: AbortSignal): Promise<Explanation> {
+  const res = await call('/api/explain', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ language, plan }),
+    signal,
+  })
+  if (!res.ok) throw failure(res)
+  return res.json()
+}

@@ -175,3 +175,36 @@ def plan_to_dict(plan: Plan) -> dict:
         action["amount"] = _rupees(src.amount)
     out["impact_note"] = IMPACT_NOTE
     return out
+
+
+# ---------------------------------------------------------------- "Explain simply"
+
+ACTION_TYPES = ("pay_overdue", "pay_due", "reduce_utilisation", "contact_lender",
+                "raise_dispute", "pause_applications", "use_leftover")
+
+
+class PlanActionSerializer(serializers.Serializer):
+    rank = serializers.IntegerField(min_value=1, max_value=100)
+    type = serializers.ChoiceField(choices=ACTION_TYPES)
+    title = serializers.CharField(max_length=300)
+    amount = serializers.CharField(max_length=20, allow_null=True, required=False)
+    do_by_date = serializers.CharField(max_length=10, allow_null=True, required=False)
+    reason = serializers.CharField(max_length=600, allow_blank=True, required=False, default="")
+    impact = serializers.ChoiceField(choices=("High", "Medium", "Low"))
+    account = serializers.CharField(max_length=40, allow_null=True, required=False)
+    utilisation_before = serializers.CharField(max_length=10, allow_null=True, required=False)
+    utilisation_after = serializers.CharField(max_length=10, allow_null=True, required=False)
+
+
+class FinishedPlanSerializer(serializers.Serializer):
+    actions = PlanActionSerializer(many=True, max_length=40)
+    shortfall = serializers.CharField(max_length=20, required=False, default="0")
+    unallocated = serializers.CharField(max_length=20, required=False, default="0")
+    notes = serializers.ListField(child=serializers.CharField(max_length=600), required=False,
+                                  default=list, max_length=10)
+
+
+class ExplainRequestSerializer(serializers.Serializer):
+    language = serializers.ChoiceField(choices=("en", "hi"), error_messages={
+        "invalid_choice": "Language must be 'en' (English) or 'hi' (Hindi)."})
+    plan = FinishedPlanSerializer()

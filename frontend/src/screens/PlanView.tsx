@@ -5,6 +5,7 @@ import { dateLabel, inr, relativeDay } from '../format'
 import type { SavedPlan } from '../tracking'
 import { Button, Callout, SeverityChip, UtilBar } from '../ui'
 import { applyScenario, baseScenario, isBase, type Scenario } from '../whatif'
+import { ExplainPanel } from './ExplainPanel'
 import { WhatIfPanel } from './WhatIfPanel'
 
 const typeLabel: Record<ActionType, string> = {
@@ -98,6 +99,8 @@ export function PlanView({ plan: basePlan, request, saved, onSave, onOpenTracker
           {plan.actions.map((a) => <ActionCard key={a.rank} action={a} today={plan.today} />)}
         </ol>
       )}
+
+      <ExplainPanel plan={plan} />
 
       {plan.notes.length > 0 && (
         <section aria-labelledby="tradeoffs" className="rounded-2xl border border-line bg-surface p-5">
