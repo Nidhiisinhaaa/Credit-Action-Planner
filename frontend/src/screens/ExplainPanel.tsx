@@ -4,6 +4,7 @@ import { dateLabel, inr } from '../format'
 import { Button, Spinner } from '../ui'
 
 const LABELS: Record<Language, string> = { en: 'English', hi: 'हिन्दी' }
+const PROVIDER_NAMES = { groq: 'Groq', anthropic: 'Claude' } as const
 
 /**
  * "Explain simply": the server sends only the finished plan to the LLM and gets back
@@ -15,10 +16,14 @@ export function ExplainPanel({ plan }: { plan: Plan }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const controller = useRef<AbortController | null>(null)
+  // Replies for this plan, by language: switching back and forth never calls the server again.
+  const cache = useRef(new Map<Language, Explanation>())
 
-  // A different plan (e.g. from the what-if panel) makes an old explanation stale.
+  // A different plan (e.g. from the what-if slider) makes old replies stale. Nothing is
+  // requested here: the API is called only when the user clicks.
   useEffect(() => {
     controller.current?.abort()
+    cache.current.clear()
     setResult(null)
     setError(null)
     setLoading(false)
@@ -26,13 +31,23 @@ export function ExplainPanel({ plan }: { plan: Plan }) {
 
   async function run(lang: Language) {
     controller.current?.abort()
+    const cached = cache.current.get(lang)
+    if (cached) {
+      setLanguage(lang)
+      setResult(cached)
+      setLoading(false)
+      setError(null)
+      return
+    }
     const c = new AbortController()
     controller.current = c
     setLanguage(lang)
     setLoading(true)
     setError(null)
     try {
-      setResult(await fetchExplanation(plan, lang, c.signal))
+      const reply = await fetchExplanation(plan, lang, c.signal)
+      cache.current.set(lang, reply)
+      setResult(reply)
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError((e as Error).message)
     } finally {
@@ -78,6 +93,12 @@ export function ExplainPanel({ plan }: { plan: Plan }) {
 
         {result && (
           <div lang={result.language} className={`mt-4 space-y-4 ${loading ? 'opacity-60' : ''}`}>
+            <span
+              lang="en"
+              className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${result.source === 'ai' ? 'bg-accent-soft text-accent-strong' : 'border border-line text-muted'}`}
+            >
+              {result.source === 'ai' ? 'AI text' : 'Template text'}
+            </span>
             <p className="text-[15px]">{result.summary}</p>
             <ol className="space-y-3">
               {result.steps.map((s) => {
@@ -102,7 +123,9 @@ export function ExplainPanel({ plan }: { plan: Plan }) {
             </ol>
             <p className="text-xs text-muted">
               <span lang="en" className="font-semibold">
-                {result.source === 'ai' ? 'Worded by AI from your finished plan.' : 'Standard explanation (AI not available).'}
+                {result.source === 'ai'
+                  ? `AI text${result.provider ? ` (${PROVIDER_NAMES[result.provider]})` : ''}, worded from your finished plan.`
+                  : 'Template text (AI not available right now).'}
               </span>{' '}
               {result.note}
             </p>

@@ -6,8 +6,12 @@ Safety design:
   are rendered by the app from the plan itself, so the LLM cannot change them.
 - Its answer is verified: exactly one text per step, same ranks in the same order,
   and no digits or rupee signs anywhere. Anything else -> template text.
-- No API key, any API error, a refusal or a failed check -> template text, so the
-  demo never breaks. The key is read from the ANTHROPIC_API_KEY environment variable.
+- No API key, any API error, a rate limit, no internet, a reply slower than
+  TIMEOUT_SECONDS, a refusal or a failed check -> template text, so the demo never breaks.
+
+Provider: CAP_LLM_PROVIDER = groq | anthropic (unset: groq if GROQ_API_KEY is set, else
+anthropic). Keys: GROQ_API_KEY / ANTHROPIC_API_KEY. Model: CAP_LLM_MODEL (else the default
+below). Settings are read on every call, never at import.
 """
 from __future__ import annotations
 
@@ -15,13 +19,21 @@ import json
 import logging
 import os
 import re
+import urllib.request
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Callable, Optional
 
 log = logging.getLogger(__name__)
 
 LANGUAGES = ("en", "hi")
-MODEL = os.environ.get("CAP_LLM_MODEL", "claude-opus-5-6")
+TIMEOUT_SECONDS = 5.0
+PROVIDERS = {  # name -> (key env var, default model)
+    "groq": ("GROQ_API_KEY", "openai/gpt-oss-120b"),
+    "anthropic": ("ANTHROPIC_API_KEY", "claude-opus-5-6"),
+}
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MAX_TEXT = 400
 
 NOTE = {
@@ -80,6 +92,19 @@ SHORTFALL = {
 
 # Any digit (ASCII or Devanagari) or a rupee sign means the LLM tried to state a number.
 _NUMBERS = re.compile(r"[0-9०-९₹]")
+# Amounts written as words ("five thousand rupees", "Rs", "रुपये") are rejected too.
+_MONEY_WORDS = re.compile(r"\brs\b|\binr\b|rupee|रुपय|रुपए|लाख|हज़ार|हजार|\blakh|\bthousand\b|\bhundred\b",
+                          re.IGNORECASE)
+
+
+def settings() -> tuple[str, str, str]:
+    """(provider, api_key, model) from the environment. Empty key = no AI."""
+    provider = os.environ.get("CAP_LLM_PROVIDER", "").strip().lower()
+    if provider not in PROVIDERS:
+        provider = "groq" if os.environ.get("GROQ_API_KEY", "").strip() else "anthropic"
+    key_var, default_model = PROVIDERS[provider]
+    model = os.environ.get("CAP_LLM_MODEL", "").strip() or default_model
+    return provider, os.environ.get(key_var, "").strip(), model
 
 
 def template_explanation(plan: dict, language: str) -> dict:
@@ -116,7 +141,8 @@ def verify(result: object, plan: dict) -> Optional[dict]:
         return None  # missing, extra or reordered steps
     texts = [summary] + [s.get("text") for s in steps]
     for t in texts:
-        if not isinstance(t, str) or not t.strip() or len(t) > MAX_TEXT or _NUMBERS.search(t):
+        if (not isinstance(t, str) or not t.strip() or len(t) > MAX_TEXT
+                or _NUMBERS.search(t) or _MONEY_WORDS.search(t)):
             return None
     return {"summary": summary.strip(), "steps": [{"rank": r, "text": s["text"].strip()} for r, s in zip(ranks, steps)]}
 
@@ -151,23 +177,50 @@ SCHEMA = {
 }
 
 
-def call_claude(payload: dict, language: str, api_key: str) -> Optional[dict]:
+def _user_message(payload: dict, language: str) -> str:
+    lang_name = "Hindi" if language == "hi" else "English"
+    return f"Language: {lang_name}\n\nFinished plan (JSON):\n{json.dumps(payload, ensure_ascii=False)}"
+
+
+def call_groq(payload: dict, language: str, api_key: str, model: str) -> Optional[dict]:
+    """Groq chat completions (OpenAI-compatible REST), strict JSON schema output."""
+    body = {
+        "model": model,
+        "messages": [{"role": "system", "content": SYSTEM_PROMPT},
+                     {"role": "user", "content": _user_message(payload, language)}],
+        "response_format": {"type": "json_schema",
+                            "json_schema": {"name": "plain_explanation", "strict": True, "schema": SCHEMA}},
+        "max_completion_tokens": 3000,
+        "temperature": 0.3,
+    }
+    if model.startswith("openai/gpt-oss"):
+        body.update(reasoning_effort="low", include_reasoning=False)
+    req = urllib.request.Request(GROQ_URL, data=json.dumps(body).encode(), method="POST", headers={
+        "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+        "User-Agent": "credit-action-planner"})
+    # HTTPError (401 bad key, 429 rate limit, 5xx), URLError (no internet) and timeouts raise.
+    with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as res:
+        data = json.load(res)
+    choice = data["choices"][0]
+    if choice.get("finish_reason") != "stop":
+        log.warning("explain: unusable finish_reason %s", choice.get("finish_reason"))
+        return None
+    return json.loads(choice["message"]["content"])
+
+
+def call_claude(payload: dict, language: str, api_key: str, model: str) -> Optional[dict]:
     """One Messages API call with structured output. Returns parsed JSON or None."""
     import anthropic  # imported lazily so the engine and tests never need it loaded
 
-    client = anthropic.Anthropic(api_key=api_key, timeout=25.0, max_retries=1)
-    lang_name = "Hindi" if language == "hi" else "English"
+    client = anthropic.Anthropic(api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=0)
     response = client.beta.messages.create(
-        model=MODEL,
+        model=model,
         max_tokens=4000,
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",  # if a safety classifier declines, the API retries on a fallback model
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
         system=SYSTEM_PROMPT,
-        messages=[{
-            "role": "user",
-            "content": f"Language: {lang_name}\n\nFinished plan (JSON):\n{json.dumps(payload, ensure_ascii=False)}",
-        }],
+        messages=[{"role": "user", "content": _user_message(payload, language)}],
     )
     if response.stop_reason != "end_turn":  # refusal, max_tokens, schema_enforcement_failed...
         log.warning("explain: unusable stop_reason %s", response.stop_reason)
@@ -176,35 +229,47 @@ def call_claude(payload: dict, language: str, api_key: str) -> Optional[dict]:
     return json.loads(text) if text else None
 
 
-LlmCall = Callable[[dict, str, str], Optional[dict]]
+LlmCall = Callable[[dict, str, str, str], Optional[dict]]
 _cache: "OrderedDict[str, dict]" = OrderedDict()
 _CACHE_SIZE = 64
+_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="explain")
+
+
+def _caller(provider: str) -> LlmCall:
+    # Looked up at call time so tests can replace call_groq / call_claude with mocks.
+    return call_groq if provider == "groq" else call_claude
 
 
 def explain(plan: dict, language: str, llm: Optional[LlmCall] = None) -> dict:
     """Return an explanation. Always succeeds: falls back to template text."""
-    llm = llm or call_claude  # looked up at call time so tests can replace it
     fallback = template_explanation(plan, language)
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    provider, api_key, model = settings()
     if not api_key or not plan["actions"]:
         return fallback
+    llm = llm or _caller(provider)
 
     payload = llm_payload(plan)
-    key = language + json.dumps(payload, sort_keys=True, ensure_ascii=False)
-    if key in _cache:
+    key = "|".join((provider, model, language, json.dumps(payload, sort_keys=True, ensure_ascii=False)))
+    if key in _cache:  # same plan + language: no second API call
         _cache.move_to_end(key)
         return _cache[key]
 
     try:
-        checked = verify(llm(payload, language, api_key), plan)
-    except Exception as exc:  # network, auth, rate limit, bad JSON: never break the demo
-        log.warning("explain: falling back to template (%s)", type(exc).__name__)
+        future = _pool.submit(llm, payload, language, api_key, model)
+        checked = verify(future.result(timeout=TIMEOUT_SECONDS), plan)  # hard limit, whatever the provider
+    except FutureTimeout:
+        log.warning("explain: %s slower than %ss, using template", provider, TIMEOUT_SECONDS)
+        return fallback
+    except Exception as exc:  # bad key, rate limit, no internet, bad JSON: never break the demo
+        code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+        log.warning("explain: %s failed (%s %s), using template", provider, type(exc).__name__, code or "")
         return fallback
     if checked is None:
         log.warning("explain: AI answer failed verification, using template")
         return fallback
 
-    result = {"language": language, "source": "ai", **checked, "note": NOTE[language]}
+    result = {"language": language, "source": "ai", "provider": provider, "model": model,
+              **checked, "note": NOTE[language]}
     _cache[key] = result
     if len(_cache) > _CACHE_SIZE:
         _cache.popitem(last=False)
