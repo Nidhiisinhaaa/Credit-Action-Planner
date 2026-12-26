@@ -4,20 +4,20 @@
 ## Stack
 - backend/: Django 5.2 + DRF 3.16, SQLite (no models), pytest + pytest-django
 - frontend/: React 19 + Vite 6 + TS + Tailwind 4 + Vitest. No router: App.tsx switches screens.
-  api.ts, form.ts (light checks; server is source of truth), format.ts, ui.tsx, whatif.ts
-  (scenario -> request: cash, miss EMI = earliest-due EMI set to 0, new card = +1 application),
-  tracking.ts (one saved plan in localStorage, key credit-action-planner.saved-plan.v1).
+  api.ts, form.ts (light checks; server is truth), format.ts, ui.tsx, whatif.ts (cash; miss EMI =
+  earliest-due EMI 0; new card = +1 application), tracking.ts (localStorage saved-plan.v1).
 
 ## Commands
 - backend/: setup `python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt`;
   tests `.venv/Scripts/python -m pytest -q`; server `.venv/Scripts/python manage.py runserver` (:8000)
 - frontend/: `npm install`; `npm run dev` (:5173, proxies /api to :8000); `npm test`; `npm run build`
+- backend/.env (git-ignored; template .env.example) is loaded by manage.py/wsgi.py via config/env.py,
+  never by settings.py, so pytest never sees it. Shell variables win. Never open/print the real .env.
 
 ## API (planner/views.py, serializers.py, profiles.py)
 - GET /api/profiles: 3 sample profiles {id,name,description,note,input}; dates relative to server today.
 - POST /api/plan: profile-shaped input (+ optional `today`, else IST date) -> plan JSON (actions,
-  diagnosis, notes, impact_note). Money "20000.00" strings, utilisation "42.0". Engine text uses "90%".
-- 400 errors are DRF field-level: {"cards": [{}, {"balance": ["..."]}]}. Names unique (case-insensitive).
+  diagnosis, notes, impact_note). Money "20000.00", util "42.0". 400s are DRF field-level; names unique.
 
 ## Engine rules (planner/engine.py)
 - No framework imports, no system clock. `today` is an input. Deterministic. Money is Decimal.
@@ -55,5 +55,5 @@
 - No deploys/deletions without asking. Few deps, no extra abstractions. Each phase: all tests, update
   this file, STOP until user says "next".
 
-## Phases 1-5 + CI DONE (PRs #1-#6). Groq provider <- IN REVIEW (groq-provider). Design: paper bg,
+## Phases 1-5 + CI DONE (PRs #1-#6). Groq (#7) DONE; .env <- IN REVIEW (dotenv-config). Design: paper bg,
 teal accent #0e6b57, Fraunces + Inter, en-IN ₹. What-if: words only, no points. Tests: engine base cards A 45k/50k, B 40k/1L, C 20k/1L, TODAY 2027-01-05; overdue-EMI tests use emi=0.

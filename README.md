@@ -90,23 +90,28 @@ Open http://localhost:5173. The Vite dev server proxies `/api` to Django on port
 
 ### Optional: AI explanations
 
-The app works fully without this, using template text. To turn on AI wording, set the provider and
-your key **in the terminal where you start Django**, before `runserver`:
+The app works fully without this, using template text. To turn on AI wording, put your settings in
+**`backend/.env`**. Django loads it automatically every time it starts (`manage.py`, `wsgi.py`).
 
 ```powershell
-# Groq (free key from https://console.groq.com/keys)
-$env:CAP_LLM_PROVIDER = "groq"
-$env:GROQ_API_KEY = "<your Groq key>"
-.venv\Scripts\python manage.py runserver
+cd backend
+copy .env.example .env        # macOS/Linux: cp .env.example .env
 ```
 
-```bash
-# macOS / Linux / Git Bash
-export CAP_LLM_PROVIDER=groq GROQ_API_KEY=<your Groq key>
+Open `backend/.env` in your editor and fill in your key (free Groq key: https://console.groq.com/keys):
+
+```
+CAP_LLM_PROVIDER=groq
+GROQ_API_KEY=<your Groq key>
 ```
 
-For Claude, use `CAP_LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` instead. Type the key only in
-your own terminal. Never commit it, and never paste it into chats or issues. `.env` files are git-ignored.
+Then run `.venv\Scripts\python manage.py runserver` as usual. Restart Django after editing `.env`.
+
+- `backend/.env` is git-ignored. Never commit it, and never paste the key into chats or issues.
+- A variable set in the terminal (`$env:GROQ_API_KEY = "..."`) wins over `.env`.
+- For Claude, use `CAP_LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. `CAP_LLM_MODEL` changes the model.
+- Tests never read `.env`: pytest loads Django settings, not `manage.py`, and the explain tests also
+  clear every key and block all network calls.
 
 ### Tests
 
