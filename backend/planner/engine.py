@@ -222,7 +222,7 @@ def _diagnose(inp: PlanInput, shortfall: Decimal) -> list[DiagnosisItem]:
     for c in rated:
         pct = _pct(c.balance, c.limit)
         add(2, DiagnosisItem(
-            "high_utilisation", f"{c.name} is {pct}% used",
+            "high_utilisation", f"{c.name} is {_rate(pct)}% used",
             f"{format_inr(c.balance)} of a {format_inr(c.limit)} limit. Lenders read high "
             "usage as credit stress; keeping each card under 30% is a common guideline.",
             HIGH if c.balance > c.limit / 2 else MEDIUM))
@@ -231,7 +231,7 @@ def _diagnose(inp: PlanInput, shortfall: Decimal) -> list[DiagnosisItem]:
     overall = _overall(balances, inp.cards)
     if overall is not None and overall > TARGET * 100:
         add(3, DiagnosisItem(
-            "overall_utilisation", f"Overall card usage is {overall}%",
+            "overall_utilisation", f"Overall card usage is {_rate(overall)}%",
             "Across all your cards you are using more than 30% of your total limit.",
             MEDIUM))
 
@@ -365,7 +365,7 @@ def build_plan(inp: PlanInput) -> Plan:
             type="reduce_utilisation", account=name, amount=amount,
             do_by_date=_util_do_by(cards[name], today),
             title=f"Pay {format_inr(amount)} extra on {name}",
-            reason=f"Brings {name} from {before}% to {after}% used. Pay before the "
+            reason=f"Brings {name} from {_rate(before)}% to {_rate(after)}% used. Pay before the "
                    "statement date so the lower balance is what gets reported.",
             impact=HIGH if before is not None and before > 50 else MEDIUM,
             utilisation_before=before, utilisation_after=after))

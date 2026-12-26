@@ -330,7 +330,7 @@ def test_diagnosis_ordered_by_severity():
 
 def test_diagnosis_lists_worst_card_first():
     util = [d for d in plan_for("0").diagnosis if d.code == "high_utilisation"]
-    assert "Card A" in util[0].issue
+    assert util[0].issue == "Card A is 90% used"  # no trailing ".0" in text
 
 
 def test_clean_profile_has_empty_diagnosis():
