@@ -98,7 +98,8 @@ function failure(res: Response): NetworkError {
 async function call(path: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(path, init)
-  } catch {
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e // superseded request, not an outage
     throw new NetworkError(DOWN)
   }
 }

@@ -85,7 +85,7 @@ export function Start({ onPickProfile, onOwnDetails, busyProfileId }: Props) {
                     onClick={() => onPickProfile(p)}
                     aria-label={`Use the ${p.name} sample`}
                   >
-                    {busy ? <><Spinner label="Building plan" /> Building plan…</> : 'Use this sample'}
+                    {busy ? <><Spinner /> Building plan…</> : 'Use this sample'}
                   </Button>
                 </li>
               )

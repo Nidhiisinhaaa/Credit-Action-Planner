@@ -1,6 +1,11 @@
-import type { Action, ActionType, Plan } from '../api'
+import { useEffect, useState } from 'react'
+import { fetchPlan, type Action, type ActionType, type Plan, type PlanRequest } from '../api'
+import { flattenServerErrors } from '../form'
 import { dateLabel, inr, relativeDay } from '../format'
+import type { SavedPlan } from '../tracking'
 import { Button, Callout, SeverityChip, UtilBar } from '../ui'
+import { applyScenario, baseScenario, isBase, type Scenario } from '../whatif'
+import { WhatIfPanel } from './WhatIfPanel'
 
 const typeLabel: Record<ActionType, string> = {
   pay_overdue: 'Clear overdue',
@@ -14,12 +19,46 @@ const typeLabel: Record<ActionType, string> = {
 
 interface Props {
   plan: Plan
+  request: PlanRequest
+  saved: SavedPlan | null
+  onSave: (plan: Plan, scenario: Scenario) => boolean
+  onOpenTracker: () => void
   onBack: () => void
   onEdit: () => void
   onRestart: () => void
 }
 
-export function PlanView({ plan, onBack, onEdit, onRestart }: Props) {
+export function PlanView({ plan: basePlan, request, saved, onSave, onOpenTracker, onBack, onEdit, onRestart }: Props) {
+  const [scenario, setScenario] = useState<Scenario>(() => baseScenario(request))
+  const [plan, setPlan] = useState<Plan>(basePlan)
+  const [updating, setUpdating] = useState(false)
+  const [whatIfError, setWhatIfError] = useState<string | null>(null)
+
+  // Re-plan on the backend whenever the scenario changes (debounced; stale requests cancelled).
+  useEffect(() => {
+    setWhatIfError(null)
+    if (isBase(scenario, request)) {
+      setPlan(basePlan)
+      setUpdating(false)
+      return
+    }
+    setUpdating(true)
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetchPlan(applyScenario(request, scenario), controller.signal)
+        if (res.ok) setPlan(res.plan)
+        else setWhatIfError(Object.values(flattenServerErrors(res.errors))[0] ?? "That change didn't work.")
+        setUpdating(false)
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return
+        setWhatIfError(`${(e as Error).message} Showing the last result.`)
+        setUpdating(false)
+      }
+    }, 250)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [scenario, request, basePlan])
+
   const shortfall = Number(plan.shortfall) > 0
   return (
     <div className="space-y-6">
@@ -32,6 +71,15 @@ export function PlanView({ plan, onBack, onEdit, onRestart }: Props) {
       </header>
 
       <Summary plan={plan} />
+
+      <WhatIfPanel
+        request={request}
+        basePlan={basePlan}
+        scenario={scenario}
+        onChange={setScenario}
+        updating={updating}
+        error={whatIfError}
+      />
 
       {shortfall && (
         <Callout tone="error" title={`You're ${inr(plan.shortfall)} short of this month's dues`}>
@@ -46,7 +94,7 @@ export function PlanView({ plan, onBack, onEdit, onRestart }: Props) {
           <p className="mt-1 text-sm text-muted">Add a card, a loan or some cash to get a plan.</p>
         </div>
       ) : (
-        <ol className="space-y-4" aria-label="Actions, most important first">
+        <ol className={`space-y-4 transition-opacity ${updating ? 'opacity-60' : ''}`} aria-label="Actions, most important first" aria-busy={updating}>
           {plan.actions.map((a) => <ActionCard key={a.rank} action={a} today={plan.today} />)}
         </ol>
       )}
@@ -58,6 +106,8 @@ export function PlanView({ plan, onBack, onEdit, onRestart }: Props) {
         </section>
       )}
 
+      <SavePlan plan={plan} scenario={scenario} saved={saved} updating={updating} onSave={onSave} onOpenTracker={onOpenTracker} />
+
       <p className="text-xs text-muted">{plan.impact_note}</p>
 
       <div className="flex flex-wrap gap-3">
@@ -66,6 +116,62 @@ export function PlanView({ plan, onBack, onEdit, onRestart }: Props) {
         <Button variant="ghost" onClick={onRestart}>Start over</Button>
       </div>
     </div>
+  )
+}
+
+function SavePlan({ plan, scenario, saved, updating, onSave, onOpenTracker }: {
+  plan: Plan; scenario: Scenario; saved: SavedPlan | null; updating: boolean
+  onSave: (plan: Plan, scenario: Scenario) => boolean; onOpenTracker: () => void
+}) {
+  const [confirming, setConfirming] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const isSaved = saved !== null && JSON.stringify(saved.plan) === JSON.stringify(plan)
+
+  useEffect(() => { setConfirming(false) }, [plan])
+
+  function save() {
+    if (saved && saved.done.length > 0 && !confirming) {
+      setConfirming(true)
+      return
+    }
+    setConfirming(false)
+    setFailed(!onSave(plan, scenario))
+  }
+
+  return (
+    <section aria-labelledby="save-title" className="rounded-2xl border border-accent/30 bg-accent-soft p-5 sm:p-6">
+      <h2 id="save-title" className="font-serif text-lg font-semibold">
+        {isSaved ? 'This is the plan you are tracking' : 'Happy with this plan?'}
+      </h2>
+      {isSaved ? (
+        <>
+          <p className="mt-1 text-sm">Tick off steps as you pay them. Your ticks stay in this browser.</p>
+          <Button className="mt-3" onClick={onOpenTracker}>Open my tracker</Button>
+        </>
+      ) : scenario.missEmi ? (
+        <p className="mt-1 text-sm">Turn off "Miss an EMI" to save this plan. We don't track plans that skip a payment.</p>
+      ) : (
+        <>
+          <p className="mt-1 text-sm">
+            Save it to tick off each step as you pay. Changing the what-if later won't touch your saved plan.
+          </p>
+          {confirming ? (
+            <div className="mt-3 rounded-xl border border-medium/30 bg-surface p-4" role="alertdialog" aria-labelledby="replace-title">
+              <p id="replace-title" className="text-sm font-semibold">
+                Replace your saved plan? Its {saved!.done.length} ticked {saved!.done.length === 1 ? 'step' : 'steps'} will be cleared.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button onClick={save}>Replace saved plan</Button>
+                <Button variant="secondary" onClick={() => setConfirming(false)}>Keep the old one</Button>
+              </div>
+            </div>
+          ) : (
+            <Button className="mt-3" onClick={save} disabled={updating}>Use this plan</Button>
+          )}
+          {failed && <p className="mt-2 text-sm font-medium text-high" role="alert">Your browser didn't allow saving. Tracking needs local storage to be enabled.</p>}
+        </>
+      )}
+    </section>
   )
 }
 

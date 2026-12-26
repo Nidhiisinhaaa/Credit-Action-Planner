@@ -141,7 +141,7 @@ export function InputForm({ form, setForm, errors, submitting, networkError, onS
         <div className="mx-auto flex max-w-3xl gap-3">
           <Button type="button" variant="secondary" onClick={onBack}>Back</Button>
           <Button type="submit" className="flex-1 sm:flex-none" disabled={submitting}>
-            {submitting ? <><Spinner label="Building your plan" /> Building your plan…</> : 'Build my plan'}
+            {submitting ? <><Spinner /> Building your plan…</> : 'Build my plan'}
           </Button>
         </div>
       </div>
