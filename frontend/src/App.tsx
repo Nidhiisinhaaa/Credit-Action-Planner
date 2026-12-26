@@ -1,19 +1,26 @@
 import { useEffect, useState } from 'react'
-import { fetchPlan, type Plan, type Profile } from './api'
+import { fetchPlan, type Plan, type PlanRequest, type Profile } from './api'
 import { emptyForm, flattenServerErrors, fromRequest, toRequest, validate, type FieldErrors, type FormState } from './form'
+import { inr } from './format'
 import { Diagnosis } from './screens/Diagnosis'
 import { InputForm } from './screens/InputForm'
 import { PlanView } from './screens/PlanView'
 import { Start } from './screens/Start'
-import { Footer } from './ui'
+import { Tracker } from './screens/Tracker'
+import { loadSaved, newSaved, progress, toggleDone, writeSaved, type SavedPlan } from './tracking'
+import { Button, Footer } from './ui'
+import type { Scenario } from './whatif'
 
-type Screen = 'start' | 'input' | 'diagnosis' | 'plan'
+type Screen = 'start' | 'input' | 'diagnosis' | 'plan' | 'tracker'
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('start')
   const [form, setForm] = useState<FormState>(emptyForm)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
+  const [planRequest, setPlanRequest] = useState<PlanRequest | null>(null)
+  const [planVersion, setPlanVersion] = useState(0)
+  const [saved, setSaved] = useState<SavedPlan | null>(() => loadSaved())
   const [errors, setErrors] = useState<FieldErrors>({})
   const [submitting, setSubmitting] = useState(false)
   const [busyProfileId, setBusyProfileId] = useState<string | null>(null)
@@ -31,7 +38,8 @@ export default function App() {
       return false
     }
     try {
-      const res = await fetchPlan(toRequest(next))
+      const request = toRequest(next)
+      const res = await fetchPlan(request)
       if (!res.ok) {
         setErrors(flattenServerErrors(res.errors))
         setScreen('input')
@@ -39,6 +47,8 @@ export default function App() {
       }
       setErrors({})
       setPlan(res.plan)
+      setPlanRequest(request)
+      setPlanVersion((v) => v + 1) // fresh what-if state for a fresh plan
       setScreen('diagnosis')
       return true
     } catch (e) {
@@ -63,6 +73,25 @@ export default function App() {
     setSubmitting(false)
   }
 
+  function savePlan(p: Plan, scenario: Scenario): boolean {
+    const next = newSaved(p, scenario)
+    if (!writeSaved(next)) return false
+    setSaved(next)
+    return true
+  }
+
+  function toggleStep(rank: number) {
+    if (!saved) return
+    const next = toggleDone(saved, rank)
+    writeSaved(next) // if storage fails, ticks still work for this visit
+    setSaved(next)
+  }
+
+  function removeSaved() {
+    writeSaved(null)
+    setSaved(null)
+  }
+
   function restart() {
     setScreen('start')
     setForm(emptyForm())
@@ -74,8 +103,9 @@ export default function App() {
 
   return (
     <div className="mx-auto min-h-screen max-w-3xl px-4 sm:px-6">
-      <Header screen={screen} hasPlan={plan !== null} go={setScreen} onHome={restart} />
+      <Header screen={screen} hasPlan={plan !== null} hasSaved={saved !== null} go={setScreen} onHome={restart} />
       <main id="main" className="pt-4">
+        {screen === 'start' && saved && <ContinueBanner saved={saved} onOpen={() => setScreen('tracker')} />}
         {screen === 'start' && (
           <Start
             busyProfileId={busyProfileId}
@@ -98,8 +128,27 @@ export default function App() {
         {screen === 'diagnosis' && plan && (
           <Diagnosis plan={plan} profileNote={profile?.note || undefined} onNext={() => setScreen('plan')} onEdit={() => setScreen('input')} />
         )}
-        {screen === 'plan' && plan && (
-          <PlanView plan={plan} onBack={() => setScreen('diagnosis')} onEdit={() => setScreen('input')} onRestart={restart} />
+        {screen === 'plan' && plan && planRequest && (
+          <PlanView
+            key={planVersion}
+            plan={plan}
+            request={planRequest}
+            saved={saved}
+            onSave={savePlan}
+            onOpenTracker={() => setScreen('tracker')}
+            onBack={() => setScreen('diagnosis')}
+            onEdit={() => setScreen('input')}
+            onRestart={restart}
+          />
+        )}
+        {screen === 'tracker' && (
+          <Tracker
+            saved={saved}
+            onToggle={toggleStep}
+            onRemove={removeSaved}
+            onBackToPlan={plan ? () => setScreen('plan') : undefined}
+            onStart={restart}
+          />
         )}
       </main>
       <Footer />
@@ -113,7 +162,22 @@ const steps: { id: Screen; label: string }[] = [
   { id: 'plan', label: 'Plan' },
 ]
 
-function Header({ screen, hasPlan, go, onHome }: { screen: Screen; hasPlan: boolean; go: (s: Screen) => void; onHome: () => void }) {
+function ContinueBanner({ saved, onOpen }: { saved: SavedPlan; onOpen: () => void }) {
+  const p = progress(saved)
+  return (
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/30 bg-accent-soft px-5 py-4">
+      <div>
+        <p className="font-semibold">You have a saved plan for {inr(saved.plan.cash_available)}</p>
+        <p className="tabular text-sm text-muted">{p.doneCount} of {p.total} steps done</p>
+      </div>
+      <Button onClick={onOpen}>Continue tracking</Button>
+    </div>
+  )
+}
+
+function Header({ screen, hasPlan, hasSaved, go, onHome }: {
+  screen: Screen; hasPlan: boolean; hasSaved: boolean; go: (s: Screen) => void; onHome: () => void
+}) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 py-4">
       <a href="#main" className="sr-only focus:not-sr-only">Skip to content</a>
@@ -121,7 +185,8 @@ function Header({ screen, hasPlan, go, onHome }: { screen: Screen; hasPlan: bool
         <img src="/favicon.svg" alt="" className="size-7" />
         <span className="hidden sm:inline">Credit Action Planner</span>
       </button>
-      {screen !== 'start' && (
+      <div className="flex items-center gap-2">
+      {screen !== 'start' && screen !== 'tracker' && (
         <nav aria-label="Progress">
           <ol className="flex items-center gap-1 text-sm">
             {steps.map((s, i) => {
@@ -144,6 +209,12 @@ function Header({ screen, hasPlan, go, onHome }: { screen: Screen; hasPlan: bool
           </ol>
         </nav>
       )}
+      {hasSaved && screen !== 'tracker' && (
+        <button onClick={() => go('tracker')} className="min-h-11 rounded-lg border border-line bg-surface px-3 text-sm font-semibold text-accent hover:border-accent">
+          Tracker
+        </button>
+      )}
+      </div>
     </header>
   )
 }

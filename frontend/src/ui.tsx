@@ -20,11 +20,12 @@ export function Button({
   )
 }
 
-export function Spinner({ label = 'Loading' }: { label?: string }) {
+/** Pass a label only when no visible text sits next to the spinner. */
+export function Spinner({ label }: { label?: string }) {
   return (
-    <span role="status" className="inline-flex items-center gap-2">
+    <span role={label ? 'status' : undefined} className="inline-flex items-center gap-2">
       <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-r-transparent" />
-      <span className="sr-only">{label}</span>
+      {label && <span className="sr-only">{label}</span>}
     </span>
   )
 }

@@ -1,11 +1,12 @@
-# Credit Action Planner
-"I have ₹X this month. What should I do with it?" -> ranked, dated plan in rupees for Indian
-borrowers. Interview demo 7 Jan 2027. No login, dummy data.
+# Credit Action Planner (interview demo 7 Jan 2027)
+"I have ₹X this month. What should I do with it?" -> ranked, dated ₹ plan. Indian users, no login, dummy data.
 
 ## Stack
 - backend/: Django 5.2 + DRF 3.16, SQLite (no models), pytest + pytest-django
 - frontend/: React 19 + Vite 6 + TS + Tailwind 4 + Vitest. No router: App.tsx switches screens.
-  api.ts types, form.ts form<->request + light checks (server is source of truth), format.ts, ui.tsx.
+  api.ts, form.ts (light checks; server is source of truth), format.ts, ui.tsx, whatif.ts
+  (scenario -> request: cash, miss EMI = earliest-due EMI set to 0, new card = +1 application),
+  tracking.ts (one saved plan in localStorage, key credit-action-planner.saved-plan.v1).
 
 ## Commands
 - backend/: setup `python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt`;
@@ -36,7 +37,7 @@ borrowers. Interview demo 7 Jan 2027. No login, dummy data.
    due by the card's next statement_date minus 2 days, or today if too close.
 2. Diagnosis: engine returns it ordered (code, issue, reason, severity); frontend never computes it.
 3. Tracking: what-if slider must not wipe ticked actions. "Use this plan" saves a plan; only that
-   saved plan is tracked (localStorage).
+   saved plan is tracked (localStorage). Plans with "Miss an EMI" on can't be saved.
 
 ## Honesty rules
 - Never predict a score or point gain. Impact labels are our own estimates. Say so in UI.
@@ -50,10 +51,9 @@ borrowers. Interview demo 7 Jan 2027. No login, dummy data.
   phase: run tests (backend + frontend), update this file, report, STOP until user says "next".
 
 ## Phases
-1. Engine and tests  <- DONE (merged, PR #1)
-2. API and sample profiles  <- DONE (merged, PR #2)
-3. Input, diagnosis and plan screens  <- DONE on phase-3-screens, PR open
-4. What-if and tracking  <- NEXT
-5. AI explanations, README, 5-minute demo script
-Design: warm paper bg, one accent (teal #0e6b57), Fraunces headings + Inter body, en-IN ₹ format.
+1. Engine and tests; 2. API and sample profiles  <- DONE (merged, PRs #1, #2)
+3. Input, diagnosis and plan screens  <- DONE (merged, PR #3)
+4. What-if and tracking  <- DONE on phase-4-whatif-tracking, PR open
+5. AI explanations, README, 5-minute demo script  <- NEXT
+Design: paper bg, one teal accent #0e6b57, Fraunces + Inter, en-IN ₹. What-if: words only, no points.
 Tests: engine base cards A 45k/50k, B 40k/1L, C 20k/1L, TODAY 2027-01-05; overdue-EMI tests use emi=0.

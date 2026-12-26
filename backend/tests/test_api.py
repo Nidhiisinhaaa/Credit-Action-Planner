@@ -235,3 +235,31 @@ def test_malformed_json(client):
 
 def test_get_on_plan_not_allowed(client):
     assert client.get("/api/plan").status_code == 405
+
+
+# ---------------------------------------------------------------- what-if requests (Phase 4)
+
+def test_whatif_miss_emi_moves_money_to_cards(client):
+    body = profile("missed_emi")["input"]
+    body["today"] = DEMO_DAY.isoformat()
+    base = post_plan(client, body).json()
+    body["loans"][0]["emi"] = "0"  # the frontend's "Miss an EMI" toggle
+    skipped = post_plan(client, body).json()
+    assert not [a for a in skipped["actions"] if a["type"] == "pay_due" and a["account"] == "Two-wheeler loan"]
+    assert skipped["actions"][0]["type"] == "pay_overdue"  # the old overdue is still paid first
+    assert float(skipped["overall_utilisation_after"]) < float(base["overall_utilisation_after"])
+
+
+def test_whatif_new_card_application_triggers_pause_advice(client):
+    body = valid_body()
+    body["applications_last_6_months"] = 2
+    assert "pause_applications" not in [a["type"] for a in post_plan(client, body).json()["actions"]]
+    body["applications_last_6_months"] = 3  # the frontend's "Apply for a new card" toggle
+    assert "pause_applications" in [a["type"] for a in post_plan(client, body).json()["actions"]]
+
+
+def test_whatif_cash_slider_changes_plan(client):
+    body = valid_body()
+    body["cash_available"] = "40000"
+    data = post_plan(client, body).json()
+    assert data["overall_utilisation_after"] == "26.0"
