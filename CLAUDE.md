@@ -55,5 +55,5 @@
 - No deploys/deletions without asking. Few deps, no extra abstractions. Each phase: all tests, update
   this file, STOP until user says "next".
 
-## Phases 1-5 + CI DONE (PRs #1-#6). Groq (#7) DONE; .env <- IN REVIEW (dotenv-config). Design: paper bg,
+## Phases 1-5 + CI DONE (PRs #1-#6). Groq #7, .env #8 DONE. README hero <- IN REVIEW. Design: paper bg,
 teal accent #0e6b57, Fraunces + Inter, en-IN ₹. What-if: words only, no points. Tests: engine base cards A 45k/50k, B 40k/1L, C 20k/1L, TODAY 2027-01-05; overdue-EMI tests use emi=0.

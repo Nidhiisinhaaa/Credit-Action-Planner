@@ -1,12 +1,32 @@
+<div align="center">
+
+<img src="frontend/public/favicon.svg" alt="" width="72" height="72">
+
 # Credit Action Planner
 
-> "I have ₹X this month. What exactly should I do with it to help my credit score most?"
+**"I have ₹X this month. What exactly should I do with it to help my credit score most?"**
 
-A web app for Indian borrowers. You enter your cards, loans and the cash you have this month.
-It gives back a **ranked, dated action plan in rupees**: what to pay, how much, to which account,
-and by when. It also explains why each step matters.
+A ranked, dated action plan in rupees for Indian borrowers: what to pay, how much, to which
+account, and by when, with the reason for every step.
 
-No login, no bank linking, dummy data only. Educational tool, not financial advice.
+[![Tests](https://github.com/Nidhiisinhaaa/Credit-Action-Planner/actions/workflows/tests.yml/badge.svg)](https://github.com/Nidhiisinhaaa/Credit-Action-Planner/actions/workflows/tests.yml)
+![Django](https://img.shields.io/badge/Django-5.2-0e6b57?logo=django&logoColor=white)
+![React](https://img.shields.io/badge/React-19-0e6b57?logo=react&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.8-0e6b57?logo=typescript&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-0e6b57?logo=tailwindcss&logoColor=white)
+
+[What it does](#what-it-does) · [Setup](#setup) · [API](#api) · [Roadmap](#roadmap-deliberately-out-of-scope) · [5-minute demo](#5-minute-demo-script)
+
+<img src="docs/plan-screenshot.png" alt="The plan screen for the Missed EMI sample: ₹25,000 planned, card usage from 55.5% to 40.4%, step 1 clears the ₹4,200 overdue today, step 2 pays the ₹4,200 EMI by 5 January" width="640">
+
+</div>
+
+| 🧭 Clear order | 📅 Real dates | 🔁 What-if, live | 🗣️ English + हिन्दी |
+|---|---|---|---|
+| Overdue first, then dues, then card usage down to 75 / 50 / 30% | Every step has a "do by" date, before the statement date where it matters | Change the cash or try "miss an EMI" and see the plan change | "Explain simply" rewords the plan; AI or template, always labelled |
+
+> **Honest by design:** no score predictions, no PAN, Aadhaar or bank logins, nothing stored on a
+> server. No login, dummy data only. *Educational tool, not financial advice.*
 
 ## What it does
 
@@ -139,7 +159,9 @@ Money is sent as strings such as `"20000.00"`.
 
 ```
 backend/   Django 5.2 + DRF. planner/engine.py (rules), profiles.py, serializers.py, views.py, explain.py
+           config/env.py loads backend/.env; .env.example is the template
 frontend/  React 19 + Vite + TypeScript + Tailwind 4. src/screens/*, api.ts, whatif.ts, tracking.ts
+docs/      README screenshot
 ```
 
 ## Roadmap (deliberately out of scope)
