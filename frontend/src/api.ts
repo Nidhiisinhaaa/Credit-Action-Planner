@@ -131,6 +131,8 @@ export type Language = 'en' | 'hi'
 export interface Explanation {
   language: Language
   source: 'ai' | 'template'
+  provider?: 'groq' | 'anthropic'
+  model?: string
   summary: string
   steps: { rank: number; text: string }[]
   note: string

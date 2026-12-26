@@ -48,13 +48,26 @@ dispute). When the most-used card is not the one with the highest interest, a no
 - The model gets **only the finished plan**: steps, totals and notes. It never sees the raw input.
 - It writes **words only**: one short text per step plus a summary. The app shows the amounts and
   dates itself, straight from the plan, so the AI cannot change amounts, order or dates.
-- Every answer is checked: one text per step, same ranks in the same order, and **no digits or
-  ₹ signs** (Devanagari digits included). If any check fails, the app uses template text.
-- **No API key, any error, a refusal or a timeout means template text**, so the demo never breaks.
-  The UI labels which one you are seeing.
-- Model: `claude-opus-5-6` (override with `CAP_LLM_MODEL`), low effort, structured JSON output, and
-  server-side refusal fallback enabled. Opus 5.6 needs an Anthropic org with 30-day data retention.
-  Under zero data retention, set `CAP_LLM_MODEL=claude-opus-5-5`.
+- Every answer is checked: one text per step, same ranks in the same order, and **no amounts or
+  dates**: no digits (Devanagari too), no ₹, no money words ("rupees", "thousand", "हज़ार").
+  If any check fails, the app uses template text.
+- **Template text instead** when the key is missing or wrong, on a rate limit, with no internet, or
+  when the reply takes longer than **5 seconds**. The demo never breaks.
+- The UI shows an **"AI text"** or **"Template text"** badge, plus the provider name for AI text.
+- The API is called **only when you click "Explain simply"** (or switch language), never when
+  the what-if slider moves. Replies are cached for the same plan and language, in the browser and
+  on the server, so you don't spend your free quota twice.
+- Two providers, chosen with `CAP_LLM_PROVIDER`:
+
+  | Provider | Key variable | Default model (`CAP_LLM_MODEL` overrides) |
+  |---|---|---|
+  | `groq` | `GROQ_API_KEY` | `openai/gpt-oss-120b`, strict JSON schema, low reasoning effort |
+  | `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-6`, JSON schema, refusal fallback |
+
+  If `CAP_LLM_PROVIDER` is not set, Groq is used when `GROQ_API_KEY` is set, otherwise Anthropic.
+  Groq is called over plain HTTPS, with no extra package. Groq's free plan has low limits (about
+  10 requests a minute and 100 a day for this model), and the cache helps with those.
+  Opus 5.6 needs an Anthropic org with 30-day data retention; otherwise use `claude-opus-5-5`.
 
 ## Setup
 
@@ -77,14 +90,23 @@ Open http://localhost:5173. The Vite dev server proxies `/api` to Django on port
 
 ### Optional: AI explanations
 
-The app works fully without this, using template text. To turn on AI wording, set an Anthropic API
-key ([Claude Console](https://platform.claude.com/)) in the backend's environment before starting Django:
+The app works fully without this, using template text. To turn on AI wording, set the provider and
+your key **in the terminal where you start Django**, before `runserver`:
 
-```bash
-export ANTHROPIC_API_KEY=...          # PowerShell: $env:ANTHROPIC_API_KEY = "..."
+```powershell
+# Groq (free key from https://console.groq.com/keys)
+$env:CAP_LLM_PROVIDER = "groq"
+$env:GROQ_API_KEY = "<your Groq key>"
+.venv\Scripts\python manage.py runserver
 ```
 
-Never commit the key. `.env` files are git-ignored.
+```bash
+# macOS / Linux / Git Bash
+export CAP_LLM_PROVIDER=groq GROQ_API_KEY=<your Groq key>
+```
+
+For Claude, use `CAP_LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` instead. Type the key only in
+your own terminal. Never commit it, and never paste it into chats or issues. `.env` files are git-ignored.
 
 ### Tests
 
@@ -94,7 +116,8 @@ cd frontend && npm run typecheck && npm test && npm run build
 ```
 
 CI (`.github/workflows/tests.yml`) runs both on every pull request into `main`. It uses no secrets,
-and the API key is empty, so explanation tests use the template fallback or a mock.
+and the API keys are empty. Explanation tests use mocks only: a guard fails any test that tries
+to reach Groq or Anthropic.
 
 ## API
 
@@ -102,7 +125,7 @@ and the API key is empty, so explanation tests use the template fallback or a mo
 |---|---|---|
 | GET | `/api/profiles` | 3 sample borrowers, dates relative to today |
 | POST | `/api/plan` | input → plan (actions, diagnosis, notes). Optional `today` (else IST date) |
-| POST | `/api/explain` | `{plan, language: "en" \| "hi"}` → `{source: "ai" \| "template", summary, steps}` |
+| POST | `/api/explain` | `{plan, language: "en" \| "hi"}` → `{source: "ai" \| "template", provider?, model?, summary, steps}` |
 
 Validation errors are field-level, for example `{"cards": [{}, {"balance": ["..."]}]}`.
 Money is sent as strings such as `"20000.00"`.

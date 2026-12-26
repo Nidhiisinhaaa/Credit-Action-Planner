@@ -10,6 +10,7 @@ from planner import explain as ex
 from planner.profiles import build_profiles
 
 DEMO_DAY = date(2027, 1, 7)
+REAL_CALL_GROQ = ex.call_groq
 
 
 @pytest.fixture(autouse=True)
@@ -18,9 +19,12 @@ def no_real_llm(monkeypatch):
     def boom(*args, **kwargs):
         raise AssertionError("tests must never call the real LLM API")
     monkeypatch.setattr(ex, "call_claude", boom)
+    monkeypatch.setattr(ex, "call_groq", boom)
     import anthropic
     monkeypatch.setattr(anthropic, "Anthropic", boom)
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(ex.urllib.request, "urlopen", boom)
+    for var in ("ANTHROPIC_API_KEY", "GROQ_API_KEY", "CAP_LLM_PROVIDER", "CAP_LLM_MODEL"):
+        monkeypatch.delenv(var, raising=False)
     ex._cache.clear()
 
 
@@ -40,7 +44,7 @@ def post_explain(client, plan, language="en"):
 
 
 def fake_llm(summary="Simple words.", texts=None):
-    def call(payload, language, api_key):
+    def call(payload, language, api_key, model):
         ranks = [a["rank"] for a in payload["actions"]]
         return {"summary": summary,
                 "steps": [{"rank": r, "text": (texts or {}).get(r, f"Plain step text.")} for r in ranks]}
@@ -96,9 +100,9 @@ def test_ai_text_used_when_valid(monkeypatch):
 def test_llm_receives_only_the_plan(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     seen = {}
-    def spy(payload, language, api_key):
+    def spy(payload, language, api_key, model):
         seen.update(payload=payload, language=language)
-        return fake_llm()(payload, language, api_key)
+        return fake_llm()(payload, language, api_key, model)
     plan = {"actions": [{"rank": 1, "type": "pay_due", "title": "Pay EMI", "secret": "x"}],
             "shortfall": "0", "unallocated": "0", "notes": [], "cards": ["should not leak"]}
     ex.explain(plan, "hi", llm=spy)
@@ -116,6 +120,8 @@ def test_llm_receives_only_the_plan(monkeypatch):
     {"summary": "ok", "steps": [{"rank": 1, "text": "a"}, {"rank": 2, "text": "extra"}]},  # added a step
     {"summary": "", "steps": [{"rank": 1, "text": "ok"}]},                       # empty
     {"summary": "ok", "steps": [{"rank": 1, "text": "x" * 500}]},                # too long
+    {"summary": "Pay five thousand rupees.", "steps": [{"rank": 1, "text": "ok"}]},  # amount in words
+    {"summary": "ok", "steps": [{"rank": 1, "text": "दो हज़ार रुपये भरें"}]},          # Hindi amount in words
     "not a dict",
     None,
 ])
@@ -137,9 +143,9 @@ def test_llm_error_falls_back(monkeypatch):
 def test_endpoint_with_key_uses_mock_and_caches(client, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     calls = []
-    def counting(payload, language, api_key):
+    def counting(payload, language, api_key, model):
         calls.append(1)
-        return fake_llm("Short summary.")(payload, language, api_key)
+        return fake_llm("Short summary.")(payload, language, api_key, model)
     monkeypatch.setattr(ex, "call_claude", counting)
     plan = plan_for(client)
     first = post_explain(client, plan).json()
@@ -175,3 +181,121 @@ def test_bad_action_type(client):
 
 def test_explain_get_not_allowed(client):
     assert client.get("/api/explain").status_code == 405
+
+
+# ---------------------------------------------------------------- providers (Groq / Anthropic)
+
+import io
+import json as _json
+import time
+import urllib.error
+
+
+def one_step_plan():
+    return {"actions": [{"rank": 1, "type": "pay_due", "title": "Pay EMI"}], "shortfall": "0", "notes": []}
+
+
+@pytest.mark.parametrize("env, expected", [
+    ({}, ("anthropic", "", "claude-opus-5-6")),
+    ({"GROQ_API_KEY": "g"}, ("groq", "g", "openai/gpt-oss-120b")),
+    ({"CAP_LLM_PROVIDER": "groq", "GROQ_API_KEY": "g", "CAP_LLM_MODEL": "llama-x"}, ("groq", "g", "llama-x")),
+    ({"CAP_LLM_PROVIDER": "anthropic", "GROQ_API_KEY": "g", "ANTHROPIC_API_KEY": "a"},
+     ("anthropic", "a", "claude-opus-5-6")),
+    ({"CAP_LLM_PROVIDER": "GROQ", "ANTHROPIC_API_KEY": "a"}, ("groq", "", "openai/gpt-oss-120b")),  # wrong key var
+])
+def test_provider_settings(monkeypatch, env, expected):
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    assert ex.settings() == expected
+
+
+def test_groq_selected_uses_call_groq(monkeypatch):
+    monkeypatch.setenv("CAP_LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    used = {}
+    def groq(payload, language, api_key, model):
+        used.update(key=api_key, model=model)
+        return fake_llm()(payload, language, api_key, model)
+    monkeypatch.setattr(ex, "call_groq", groq)
+    out = ex.explain(one_step_plan(), "en")
+    assert out["source"] == "ai" and out["provider"] == "groq" and out["model"] == "openai/gpt-oss-120b"
+    assert used == {"key": "test-key", "model": "openai/gpt-oss-120b"}
+
+
+class FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        return False
+
+
+def groq_reply(content, finish="stop"):
+    return FakeResponse(_json.dumps({"choices": [{"finish_reason": finish,
+                                                  "message": {"content": _json.dumps(content)}}]}).encode())
+
+
+def test_call_groq_request_shape(monkeypatch):
+    seen = {}
+    def urlopen(req, timeout):
+        seen.update(url=req.full_url, auth=req.get_header("Authorization"), timeout=timeout,
+                    body=_json.loads(req.data))
+        return groq_reply({"summary": "s", "steps": [{"rank": 1, "text": "t"}]})
+    monkeypatch.setattr(ex.urllib.request, "urlopen", urlopen)
+    out = REAL_CALL_GROQ({"actions": []}, "hi", "test-key", "openai/gpt-oss-120b")
+    assert out == {"summary": "s", "steps": [{"rank": 1, "text": "t"}]}
+    assert seen["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert seen["auth"] == "Bearer test-key" and seen["timeout"] == 5.0
+    body = seen["body"]
+    assert body["model"] == "openai/gpt-oss-120b" and body["reasoning_effort"] == "low"
+    assert body["response_format"]["type"] == "json_schema" and body["response_format"]["json_schema"]["strict"]
+    assert "Hindi" in body["messages"][1]["content"]
+
+
+def test_call_groq_cut_off_reply_is_unusable(monkeypatch):
+    monkeypatch.setattr(ex.urllib.request, "urlopen", lambda req, timeout: groq_reply({}, finish="length"))
+    assert REAL_CALL_GROQ({"actions": []}, "en", "k", "m") is None
+
+
+@pytest.mark.parametrize("error", [
+    urllib.error.HTTPError(ex.GROQ_URL, 401, "Invalid API Key", {}, None),     # wrong key
+    urllib.error.HTTPError(ex.GROQ_URL, 429, "Too Many Requests", {}, None),   # rate limit
+    urllib.error.HTTPError(ex.GROQ_URL, 503, "Unavailable", {}, None),
+    urllib.error.URLError("getaddrinfo failed"),                                # no internet
+    TimeoutError("timed out"),
+])
+def test_groq_failures_fall_back_to_template(monkeypatch, error):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    def urlopen(req, timeout):
+        raise error
+    monkeypatch.setattr(ex, "call_groq", REAL_CALL_GROQ)  # real code path, fake network below
+    monkeypatch.setattr(ex.urllib.request, "urlopen", urlopen)
+    out = ex.explain(one_step_plan(), "en")
+    assert out["source"] == "template"
+
+
+def test_slow_reply_falls_back_after_timeout(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(ex, "TIMEOUT_SECONDS", 0.2)
+    def slow(*a):
+        time.sleep(1)
+        return fake_llm()(*a)
+    started = time.monotonic()
+    out = ex.explain(one_step_plan(), "en", llm=slow)
+    assert out["source"] == "template" and time.monotonic() - started < 0.9
+
+
+def test_template_answers_are_not_cached(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    assert ex.explain(one_step_plan(), "en", llm=lambda *a: None)["source"] == "template"
+    assert ex.explain(one_step_plan(), "en", llm=fake_llm())["source"] == "ai"  # retried, not stuck
+
+
+def test_cache_is_per_language(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    calls = []
+    def counting(payload, language, api_key, model):
+        calls.append(language)
+        return fake_llm()(payload, language, api_key, model)
+    for lang in ("en", "hi", "en", "hi"):
+        ex.explain(one_step_plan(), lang, llm=counting)
+    assert calls == ["en", "hi"]
