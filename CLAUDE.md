@@ -42,18 +42,18 @@
 ## Honesty rules
 - Never predict a score or point gain. Impact labels are our own estimates. Say so in UI.
 - Footer: "Educational tool, not financial advice". Never ask for PAN, Aadhaar, card numbers, logins.
-- LLM explanations get only the finished plan, cannot change amounts/order/dates; template fallback.
+- LLM (explain.py, POST /api/explain {plan, language en|hi}): sees only the finished plan, writes words
+  only; reject unless ranks match and no digits/₹; no key/error/refusal -> template. claude-opus-5-6.
 
 ## Workflow
 - One branch + PR per phase into main (github.com/Nidhiisinhaaa/Credit-Action-Planner); user merges.
-  Never commit/push to main. No gh CLI: open PRs via GitHub API with git's credential.
-  Commits/PRs under the user's name only: NO Claude co-author line, NO "Generated with" line.
+  Never commit/push to main. No gh CLI: PRs via GitHub API + git's credential. Commits/PRs under
+  the user's name only: NO Claude co-author line, NO "Generated with" line.
 - CI: .github/workflows/tests.yml on PRs into main (pytest; typecheck+test+build). No secrets,
   never call a real LLM in tests (empty ANTHROPIC_API_KEY -> template fallback). No deploy steps.
-- No deploys or deletions without asking. Few dependencies, no extra abstractions. After each
-  phase: run tests (backend + frontend), update this file, report, STOP until user says "next".
+- No deploys/deletions without asking. Few deps, no extra abstractions. After each phase: run all
+  tests, update this file, report, STOP until user says "next".
 
-## Phases
-1-4. Engine, API + profiles, screens, what-if + tracking  <- DONE (merged, PRs #1-#4). 5. AI explanations, README, 5-minute demo script  <- NEXT (branch phase-5-ai-docs, CI added first)
+## Phases: 1-4 + CI DONE (PRs #1-#5). 5. AI explain (en/hi), README + demo script <- IN REVIEW (phase-5-ai-docs-2)
 Design: paper bg, one teal accent #0e6b57, Fraunces + Inter, en-IN ₹. What-if: words only, no points.
 Tests: engine base cards A 45k/50k, B 40k/1L, C 20k/1L, TODAY 2027-01-05; overdue-EMI tests use emi=0.

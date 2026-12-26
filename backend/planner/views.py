@@ -4,8 +4,9 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from .engine import build_plan
+from .explain import explain as explain_plan
 from .profiles import build_profiles
-from .serializers import PlanInputSerializer, plan_to_dict, to_plan_input
+from .serializers import ExplainRequestSerializer, PlanInputSerializer, plan_to_dict, to_plan_input
 
 
 @api_view(["GET"])
@@ -34,3 +35,13 @@ def plan(request):
     except ValueError as exc:  # engine is the last line of defence
         return Response({"non_field_errors": [str(exc)]}, status=status.HTTP_400_BAD_REQUEST)
     return Response(plan_to_dict(result))
+
+
+@api_view(["POST"])
+def explain(request):
+    """Plain-language wording for a finished plan. Never fails: template text as fallback."""
+    serializer = ExplainRequestSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    data = serializer.validated_data
+    return Response(explain_plan(data["plan"], data["language"]))
