@@ -3,3 +3,4 @@ djangorestframework~=3.16.0
 pytest~=8.3
 pytest-django~=4.11
 anthropic~=2.25
+python-dotenv~=1.2
