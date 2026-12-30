@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 import { inr } from '../format'
 import {
-  blankCard, blankLoan, cleanMoney, type CardForm, type FieldErrors, type FormState, type LoanForm,
+  blankCard, blankLoan, cleanMoney, moneyInput, type CardForm, type FieldErrors, type FormState, type LoanForm,
 } from '../form'
 import { Button, Callout, Field, Spinner } from '../ui'
 
@@ -60,7 +60,7 @@ export function InputForm({ form, setForm, errors, submitting, networkError, onS
           id="cash_available" label="Cash available for credit payments" prefix="₹" inputMode="decimal"
           placeholder="25000" value={form.cash} error={errors.cash_available}
           hint={Number.isFinite(cashPreview) && form.cash ? inr(cashPreview) : undefined}
-          onChange={(e) => setForm({ ...form, cash: e.target.value })}
+          onChange={(e) => setForm({ ...form, cash: moneyInput(e.target.value) })}
           className="max-w-sm"
         />
       </Section>
@@ -73,7 +73,7 @@ export function InputForm({ form, setForm, errors, submitting, networkError, onS
               <Field id={`cards.${i}.name`} label="Name" placeholder="e.g. HDFC Millennia" value={c.name} error={errors[`cards.${i}.name`]} onChange={(e) => updateCard(i, { name: e.target.value })} className="sm:col-span-2" maxLength={40} />
               <Money id={`cards.${i}.limit`} label="Credit limit" value={c.limit} errors={errors} onChange={(v) => updateCard(i, { limit: v })} />
               <Money id={`cards.${i}.balance`} label="Balance owed" value={c.balance} errors={errors} onChange={(v) => updateCard(i, { balance: v })} />
-              <Money id={`cards.${i}.minimum_due`} label="Minimum due (unpaid)" value={c.minimum_due} errors={errors} onChange={(v) => updateCard(i, { minimum_due: v })} hint="Leave blank if already paid." />
+              <Money id={`cards.${i}.minimum_due`} label="Minimum due (unpaid)" value={c.minimum_due} errors={errors} onChange={(v) => updateCard(i, { minimum_due: v })} hint="Don't include overdue here. Bank statements often add it to the minimum due. Leave blank if already paid." />
               <Money id={`cards.${i}.overdue_amount`} label="Overdue amount" value={c.overdue_amount} errors={errors} onChange={(v) => updateCard(i, { overdue_amount: v })} hint="Missed from earlier months." />
               {Number(cleanMoney(c.overdue_amount)) > 0 && (
                 <DateField id={`cards.${i}.overdue_since`} label="Overdue since (optional)" value={c.overdue_since} errors={errors} onChange={(v) => updateCard(i, { overdue_since: v })} />
@@ -181,7 +181,7 @@ function Empty({ text }: { text: string }) {
 type Sub = { id: string; value: string; errors: FieldErrors; onChange: (v: string) => void }
 
 function Money({ id, label, value, errors, onChange, hint }: Sub & { label: string; hint?: string }) {
-  return <Field id={id} label={label} prefix="₹" inputMode="decimal" placeholder="0" value={value} error={errors[id]} hint={hint} onChange={(e) => onChange(e.target.value)} />
+  return <Field id={id} label={label} prefix="₹" inputMode="decimal" placeholder="0" value={value} error={errors[id]} hint={hint} onChange={(e) => onChange(moneyInput(e.target.value))} />
 }
 
 function DateField({ id, label, value, errors, onChange }: Sub & { label: string }) {

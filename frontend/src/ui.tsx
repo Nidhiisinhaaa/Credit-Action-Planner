@@ -129,7 +129,9 @@ export function Footer() {
       <p className="mt-1">
         Impact labels are our own estimates. Credit bureaus don't publish their formulas, so we never
         predict a score or points. We never ask for PAN, Aadhaar, card numbers or bank logins, and
-        nothing you enter is saved on our server.
+        nothing you enter is saved on our server. "Explain simply" sends a trimmed copy of your plan
+        to Groq, an outside AI service: step types and order only, with account names replaced by
+        labels like "Card 1", and no amounts or dates.
       </p>
     </footer>
   )

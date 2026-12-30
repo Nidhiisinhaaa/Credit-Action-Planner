@@ -77,6 +77,9 @@ export function fromRequest(req: PlanRequest): FormState {
   }
 }
 
+/** Money inputs already show a ₹ prefix, so a typed or pasted "₹" is dropped (no "₹ ₹50,000"). */
+export const moneyInput = (v: string) => v.replace(/₹\s*/g, '')
+
 /** "1,00,000" -> "100000"; blank -> fallback. */
 export function cleanMoney(v: string, fallback = '0'): string {
   const s = v.replace(/[,\s₹]/g, '')

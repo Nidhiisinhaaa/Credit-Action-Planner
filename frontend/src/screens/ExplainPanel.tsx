@@ -6,6 +6,17 @@ import { Button, Spinner } from '../ui'
 const LABELS: Record<Language, string> = { en: 'English', hi: 'हिन्दी' }
 const PROVIDER_NAMES = { groq: 'Groq', anthropic: 'Claude' } as const
 
+/** Shown next to the button: what leaves our server, and what doesn't. */
+export function PrivacyNote() {
+  return (
+    <p className="max-w-md text-xs text-muted">
+      This sends your plan to <span className="font-semibold">Groq, an outside AI service</span>, to
+      write the explanation. Only the type and order of each step go, with account names replaced by
+      labels like "Card 1" (we put the names back here). No amounts, dates or names are sent.
+    </p>
+  )
+}
+
 /**
  * "Explain simply": the server sends only the finished plan to the LLM and gets back
  * words for each step. Amounts and dates shown here come from the plan, not the LLM.
@@ -82,9 +93,12 @@ export function ExplainPanel({ plan }: { plan: Plan }) {
       </div>
 
       {!result && (
-        <Button className="mt-4" onClick={() => run(language)} disabled={loading}>
-          {loading ? <><Spinner /> Explaining…</> : language === 'hi' ? 'आसान भाषा में समझाएँ' : 'Explain simply'}
-        </Button>
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button onClick={() => run(language)} disabled={loading}>
+            {loading ? <><Spinner /> Explaining…</> : language === 'hi' ? 'आसान भाषा में समझाएँ' : 'Explain simply'}
+          </Button>
+          <PrivacyNote />
+        </div>
       )}
 
       <div aria-live="polite">

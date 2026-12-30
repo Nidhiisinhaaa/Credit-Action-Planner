@@ -82,3 +82,13 @@ describe('flattenServerErrors', () => {
     })
   })
 })
+
+describe('moneyInput (fields already show a ₹ prefix)', () => {
+  it('drops a typed or pasted rupee sign, so the field never shows "₹ ₹50,000"', async () => {
+    const { moneyInput } = await import('./form')
+    expect(moneyInput('₹50,000')).toBe('50,000')
+    expect(moneyInput('₹ 50,000')).toBe('50,000')
+    expect(moneyInput('50000')).toBe('50000')
+    expect(cleanMoney(moneyInput('₹1,00,000'))).toBe('100000')
+  })
+})
