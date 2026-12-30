@@ -36,7 +36,7 @@
 ## Product rules (added after plan review)
 1. Dates: `today` is an engine input; never read the clock in engine.py. Utilisation payments are
    due by the card's next statement_date minus 2 days, or today if too close.
-2. Diagnosis: engine returns it ordered (code, issue, reason, severity); frontend never computes it.
+2. Diagnosis: engine returns it ordered; frontend never computes it. Overall usage (shown 1 dp): >50% High, >30% Medium.
 3. Tracking: what-if slider must not wipe ticked actions. "Use this plan" saves a plan; only that
    saved plan is tracked (localStorage). Plans with "Miss an EMI" on can't be saved.
 
@@ -55,5 +55,5 @@
   never call a real LLM in tests (mocks + guard; keys empty). No deploy steps.
 - No deploys/deletions without asking. Few deps. Each phase: all tests, update this file, STOP till "next".
 
-## Phases 1-5 + CI, Groq, .env, README hero DONE (PRs #1-#9). Render deploy <- IN REVIEW. Design: paper bg,
+## Phases 1-5 + extras DONE (PRs #1-#10). Overall-usage severity <- IN REVIEW. Design: paper bg,
 teal accent #0e6b57, Fraunces + Inter, en-IN ₹. What-if: words only, no points. Tests: engine base cards A 45k/50k, B 40k/1L, C 20k/1L, TODAY 2027-01-05; overdue-EMI tests use emi=0.

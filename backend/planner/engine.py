@@ -23,6 +23,7 @@ from typing import Optional
 ZERO = Decimal("0")
 THRESHOLDS = (Decimal("0.75"), Decimal("0.50"), Decimal("0.30"))
 TARGET = THRESHOLDS[-1]
+HALF = Decimal("0.50")  # overall usage above this is High severity
 # Pay utilisation this many days before the statement date so it posts in time.
 STATEMENT_BUFFER_DAYS = 2
 MANY_APPLICATIONS = 3
@@ -229,11 +230,15 @@ def _diagnose(inp: PlanInput, shortfall: Decimal) -> list[DiagnosisItem]:
 
     balances = {c.name: c.balance for c in inp.cards}
     overall = _overall(balances, inp.cards)
+    # Severity uses the rounded percentage the user sees: above 50% High, above 30% Medium.
     if overall is not None and overall > TARGET * 100:
+        high = overall > HALF * 100
         add(3, DiagnosisItem(
             "overall_utilisation", f"Overall card usage is {_rate(overall)}%",
+            "Across all your cards you are using more than half of your total limit. Lenders "
+            "read this as heavy reliance on credit." if high else
             "Across all your cards you are using more than 30% of your total limit.",
-            MEDIUM))
+            HIGH if high else MEDIUM))
 
     if inp.applications_last_6_months >= MANY_APPLICATIONS:
         add(4, DiagnosisItem(
