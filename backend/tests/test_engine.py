@@ -336,3 +336,52 @@ def test_diagnosis_lists_worst_card_first():
 def test_clean_profile_has_empty_diagnosis():
     plan = plan_for("1000", cards=[card("Card A", "1000", "50000")])
     assert plan.diagnosis == []
+
+
+# ---------------------------------------------------------------- overall usage severity
+
+def _overall_item(balance, limit="100000"):
+    plan = plan_for("0", cards=[card("Only card", balance, limit)])
+    items = [d for d in plan.diagnosis if d.code == "overall_utilisation"]
+    return items[0] if items else None
+
+
+def test_overall_usage_above_50_is_high():
+    item = _overall_item("50100")
+    assert item.severity == "High" and item.issue == "Overall card usage is 50.1%"
+    assert _overall_item("90000").severity == "High"
+
+
+def test_overall_usage_exactly_50_is_medium():
+    assert _overall_item("50000").severity == "Medium"
+
+
+def test_overall_usage_between_30_and_50_is_medium():
+    assert _overall_item("42000").severity == "Medium"
+    assert _overall_item("30100").severity == "Medium"
+
+
+def test_overall_usage_rule_uses_the_shown_percentage():
+    # 50.04% is shown as 50% -> Medium; 30.04% is shown as 30% -> no issue. The label never
+    # contradicts the number the user reads.
+    assert _overall_item("50040").severity == "Medium"
+    assert _overall_item("30040") is None
+
+
+def test_overall_usage_at_or_below_30_is_not_an_issue():
+    assert _overall_item("30000") is None
+    assert _overall_item("10000") is None
+
+
+def test_base_cards_overall_42_percent_is_medium():
+    item = [d for d in plan_for("0").diagnosis if d.code == "overall_utilisation"][0]
+    assert item.issue == "Overall card usage is 42%" and item.severity == "Medium"
+
+
+def test_overall_usage_high_sorts_before_medium_items():
+    # 2 cards at 60% overall: the overall item is High and comes before Medium items.
+    plan = plan_for("0", cards=[card("P", "60000", "100000"), card("Q", "60000", "100000")], apps=4)
+    sev = {d.code: d.severity for d in plan.diagnosis}
+    assert sev["overall_utilisation"] == "High" and sev["many_applications"] == "Medium"
+    codes = [d.code for d in plan.diagnosis]
+    assert codes.index("overall_utilisation") < codes.index("many_applications")
