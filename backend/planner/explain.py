@@ -240,8 +240,13 @@ def _caller(provider: str) -> LlmCall:
     return call_groq if provider == "groq" else call_claude
 
 
-def explain(plan: dict, language: str, llm: Optional[LlmCall] = None) -> dict:
-    """Return an explanation. Always succeeds: falls back to template text."""
+def explain(plan: dict, language: str, llm: Optional[LlmCall] = None,
+            allow_call: Optional[Callable[[], bool]] = None) -> dict:
+    """Return an explanation. Always succeeds: falls back to template text.
+
+    allow_call is asked right before a real API call (not for cache hits or when there is no
+    key), so rate limits only count requests that would spend LLM quota.
+    """
     fallback = template_explanation(plan, language)
     provider, api_key, model = settings()
     if not api_key or not plan["actions"]:
@@ -253,6 +258,10 @@ def explain(plan: dict, language: str, llm: Optional[LlmCall] = None) -> dict:
     if key in _cache:  # same plan + language: no second API call
         _cache.move_to_end(key)
         return _cache[key]
+
+    if allow_call is not None and not allow_call():
+        log.info("explain: rate limit reached, using template")
+        return {**fallback, "reason": "rate_limited"}
 
     try:
         future = _pool.submit(llm, payload, language, api_key, model)

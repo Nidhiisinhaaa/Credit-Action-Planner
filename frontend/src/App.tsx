@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { fetchPlan, type Plan, type PlanRequest, type Profile } from './api'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { fetchPlan, isServerSlow, onServerSlowChange, type Plan, type PlanRequest, type Profile } from './api'
 import { emptyForm, flattenServerErrors, fromRequest, toRequest, validate, type FieldErrors, type FormState } from './form'
 import { inr } from './format'
 import { Diagnosis } from './screens/Diagnosis'
@@ -8,7 +8,7 @@ import { PlanView } from './screens/PlanView'
 import { Start } from './screens/Start'
 import { Tracker } from './screens/Tracker'
 import { loadSaved, newSaved, progress, toggleDone, writeSaved, type SavedPlan } from './tracking'
-import { Button, Footer } from './ui'
+import { Button, Footer, Spinner } from './ui'
 import type { Scenario } from './whatif'
 
 type Screen = 'start' | 'input' | 'diagnosis' | 'plan' | 'tracker'
@@ -151,6 +151,7 @@ export default function App() {
           />
         )}
       </main>
+      <WakingUp />
       <Footer />
     </div>
   )
@@ -216,5 +217,23 @@ function Header({ screen, hasPlan, hasSaved, go, onHome }: {
       )}
       </div>
     </header>
+  )
+}
+
+/** Shown while any request is unusually slow: usually Render's free server waking up. */
+function WakingUp() {
+  const slow = useSyncExternalStore(onServerSlowChange, isServerSlow)
+  return (
+    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
+      {slow && (
+        <div className="flex max-w-md items-start gap-3 rounded-xl border border-accent/30 bg-surface px-4 py-3 text-sm shadow-lg">
+          <Spinner />
+          <p>
+            <span className="font-semibold">Waking up the server…</span>{' '}
+            <span className="text-muted">It sleeps when nobody is using it, so this first request can take up to a minute.</span>
+          </p>
+        </div>
+      )}
+    </div>
   )
 }

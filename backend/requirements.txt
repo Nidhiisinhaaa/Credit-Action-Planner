@@ -4,3 +4,5 @@ pytest~=8.3
 pytest-django~=4.11
 anthropic~=2.25
 python-dotenv~=1.2
+gunicorn~=27.0; sys_platform != "win32"  # production server (Render; not on Windows)
+whitenoise~=6.12

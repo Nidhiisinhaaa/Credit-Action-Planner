@@ -95,12 +95,42 @@ function failure(res: Response): NetworkError {
   return new NetworkError(res.status >= 500 ? DOWN : `Something went wrong (error ${res.status}). Please try again.`)
 }
 
-async function call(path: string, init?: RequestInit): Promise<Response> {
+// ---------------------------------------------------------------- slow server ("waking up")
+// Render's free plan puts the server to sleep after 15 idle minutes; the first request then
+// takes up to a minute. Any request still pending after its threshold counts as "slow".
+
+export const SLOW_AFTER_MS = 3000
+let slowCount = 0
+const slowListeners = new Set<() => void>()
+
+export function isServerSlow(): boolean {
+  return slowCount > 0
+}
+
+export function onServerSlowChange(listener: () => void): () => void {
+  slowListeners.add(listener)
+  return () => slowListeners.delete(listener)
+}
+
+function setSlow(delta: number) {
+  slowCount += delta
+  slowListeners.forEach((l) => l())
+}
+
+async function call(path: string, init?: RequestInit, slowAfterMs = SLOW_AFTER_MS): Promise<Response> {
+  let slow = false
+  const timer = setTimeout(() => {
+    slow = true
+    setSlow(+1)
+  }, slowAfterMs)
   try {
     return await fetch(path, init)
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e // superseded request, not an outage
     throw new NetworkError(DOWN)
+  } finally {
+    clearTimeout(timer)
+    if (slow) setSlow(-1)
   }
 }
 
@@ -132,6 +162,7 @@ export interface Explanation {
   language: Language
   source: 'ai' | 'template'
   provider?: 'groq' | 'anthropic'
+  reason?: 'rate_limited'
   model?: string
   summary: string
   steps: { rank: number; text: string }[]
@@ -145,7 +176,7 @@ export async function fetchExplanation(plan: Plan, language: Language, signal?: 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ language, plan }),
     signal,
-  })
+  }, 7000) // the AI itself may take up to 5 s; only slower than that means "waking up"
   if (!res.ok) throw failure(res)
   return res.json()
 }

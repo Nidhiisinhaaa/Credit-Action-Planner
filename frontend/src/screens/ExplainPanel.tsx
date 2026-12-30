@@ -46,7 +46,7 @@ export function ExplainPanel({ plan }: { plan: Plan }) {
     setError(null)
     try {
       const reply = await fetchExplanation(plan, lang, c.signal)
-      cache.current.set(lang, reply)
+      if (reply.reason !== 'rate_limited') cache.current.set(lang, reply) // a busy limit may clear soon
       setResult(reply)
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError((e as Error).message)
@@ -125,7 +125,9 @@ export function ExplainPanel({ plan }: { plan: Plan }) {
               <span lang="en" className="font-semibold">
                 {result.source === 'ai'
                   ? `AI text${result.provider ? ` (${PROVIDER_NAMES[result.provider]})` : ''}, worded from your finished plan.`
-                  : 'Template text (AI not available right now).'}
+                  : result.reason === 'rate_limited'
+                    ? 'Template text: too many AI requests right now, try again in a minute.'
+                    : 'Template text (AI not available right now).'}
               </span>{' '}
               {result.note}
             </p>

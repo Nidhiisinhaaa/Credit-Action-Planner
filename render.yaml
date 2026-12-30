@@ -1,0 +1,40 @@
+# Render Blueprint: ONE free web service. Django serves the API (/api, /healthz) and the
+# built React app (/) with WhiteNoise. Creating it from the dashboard is a manual step.
+# Secrets are never written here: GROQ_API_KEY uses sync: false, so Render asks for it.
+services:
+  - type: web
+    name: credit-action-planner
+    runtime: python
+    plan: free
+    region: singapore             # closest Render region to India; can't change after creation
+    buildCommand: bash build.sh
+    # One process (in-memory rate limits and AI cache stay correct) with threads, so a slow
+    # AI call can't block other requests. Render sets the bind address via GUNICORN_CMD_ARGS.
+    startCommand: cd backend && gunicorn config.wsgi:application --workers 1 --threads 4 --timeout 60
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit     # redeploy on each merge to main (PRs must pass CI first)
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.10.11            # same as local and CI
+      - key: NODE_VERSION
+        value: 24.17.0            # same as local and CI
+      - key: DJANGO_SECRET_KEY
+        generateValue: true       # random value created by Render
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_NUM_PROXIES
+        value: "1"                # client IP = last X-Forwarded-For entry (rate limits)
+      # The onrender.com hostname is added to ALLOWED_HOSTS and CSRF_TRUSTED_ORIGINS
+      # automatically (RENDER_EXTERNAL_HOSTNAME). Add custom domains here if you get one:
+      # - key: DJANGO_ALLOWED_HOSTS
+      #   value: planner.example.com
+      # - key: DJANGO_CSRF_TRUSTED_ORIGINS
+      #   value: https://planner.example.com
+      - key: CAP_LLM_PROVIDER
+        value: groq
+      - key: CAP_EXPLAIN_PER_MINUTE
+        value: "5"                # per client IP
+      - key: CAP_EXPLAIN_PER_DAY
+        value: "80"               # whole app, below Groq's free daily limit
+      - key: GROQ_API_KEY
+        sync: false               # secret: you type it in the Render dashboard, never in a file
