@@ -13,6 +13,7 @@
 - frontend/: `npm install`; `npm run dev` (:5173, proxies /api to :8000); `npm test`; `npm run build`
 - backend/.env (git-ignored; template .env.example) is loaded by manage.py/wsgi.py via config/env.py,
   never by settings.py, so pytest never sees it. Shell variables win. Never open/print the real .env.
+- Deploy: ONE Render free service (render.yaml, build.sh); Django serves frontend/dist (WhiteNoise); no DB.
 
 ## API (planner/views.py, serializers.py, profiles.py)
 - GET /api/profiles: 3 sample profiles {id,name,description,note,input}; dates relative to server today.
@@ -44,7 +45,7 @@
 - Footer: "Educational tool, not financial advice". Never ask for PAN, Aadhaar, card numbers, logins.
 - LLM (explain.py, POST /api/explain {plan, language en|hi}): CAP_LLM_PROVIDER groq (GROQ_API_KEY,
   openai/gpt-oss-120b) | anthropic; CAP_LLM_MODEL. Sees only the finished plan, writes words only;
-  reject unless ranks match + no digits/₹/money words; key/429/offline/>5s -> template. Click-only, cached.
+  reject unless ranks match + no digits/₹/money words; key/429/offline/>5s -> template. Click-only, cached. Limits 5/min/IP + 80/day (real calls only).
 
 ## Workflow
 - One branch + PR per phase into main (github.com/Nidhiisinhaaa/Credit-Action-Planner); user merges.
@@ -52,8 +53,7 @@
   the user's name only: NO Claude co-author line, NO "Generated with" line.
 - CI: .github/workflows/tests.yml on PRs into main (pytest; typecheck+test+build). No secrets,
   never call a real LLM in tests (mocks + guard; keys empty). No deploy steps.
-- No deploys/deletions without asking. Few deps, no extra abstractions. Each phase: all tests, update
-  this file, STOP until user says "next".
+- No deploys/deletions without asking. Few deps. Each phase: all tests, update this file, STOP till "next".
 
-## Phases 1-5 + CI DONE (PRs #1-#6). Groq #7, .env #8 DONE. README hero <- IN REVIEW. Design: paper bg,
+## Phases 1-5 + CI, Groq, .env, README hero DONE (PRs #1-#9). Render deploy <- IN REVIEW. Design: paper bg,
 teal accent #0e6b57, Fraunces + Inter, en-IN ₹. What-if: words only, no points. Tests: engine base cards A 45k/50k, B 40k/1L, C 20k/1L, TODAY 2027-01-05; overdue-EMI tests use emi=0.

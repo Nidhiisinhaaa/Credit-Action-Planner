@@ -26,6 +26,8 @@ def no_real_llm(monkeypatch):
     for var in ("ANTHROPIC_API_KEY", "GROQ_API_KEY", "CAP_LLM_PROVIDER", "CAP_LLM_MODEL"):
         monkeypatch.delenv(var, raising=False)
     ex._cache.clear()
+    from django.core.cache import cache
+    cache.clear()  # rate-limit counters
 
 
 @pytest.fixture
@@ -299,3 +301,72 @@ def test_cache_is_per_language(monkeypatch):
     for lang in ("en", "hi", "en", "hi"):
         ex.explain(one_step_plan(), lang, llm=counting)
     assert calls == ["en", "hi"]
+
+
+# ---------------------------------------------------------------- rate limits (POST /api/explain)
+
+def _distinct_plans(client, n):
+    base = plan_for(client)
+    plans = []
+    for i in range(n):  # different titles -> different cache keys -> each would call the LLM
+        p = copy.deepcopy(base)
+        p["actions"][0]["title"] = f"Variant {chr(65 + i)}"
+        plans.append(p)
+    return plans
+
+
+def _mock_ai(monkeypatch, calls):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    def counting(payload, language, api_key, model):
+        calls.append(1)
+        return fake_llm()(payload, language, api_key, model)
+    monkeypatch.setattr(ex, "call_groq", counting)
+
+
+def test_per_ip_limit_gives_template(client, monkeypatch):
+    calls = []
+    _mock_ai(monkeypatch, calls)
+    sources = [post_explain(client, p).json() for p in _distinct_plans(client, 6)]
+    assert [r["source"] for r in sources] == ["ai"] * 5 + ["template"]
+    assert sources[-1]["reason"] == "rate_limited" and len(calls) == 5
+
+
+def test_per_ip_limit_is_per_ip(client, monkeypatch):
+    calls = []
+    _mock_ai(monkeypatch, calls)
+    plans = _distinct_plans(client, 7)
+    for p in plans[:5]:
+        post_explain(client, p)
+    other = client.post("/api/explain", {"plan": plans[5], "language": "en"}, format="json",
+                        REMOTE_ADDR="10.0.0.99")
+    assert other.json()["source"] == "ai"
+
+
+def test_daily_total_limit(client, monkeypatch, settings):
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": {
+        "explain_ip": "100/min", "explain_day": "3/day"}}
+    from rest_framework import settings as drf_settings
+    from rest_framework.throttling import SimpleRateThrottle
+    monkeypatch.setattr(SimpleRateThrottle, "THROTTLE_RATES", drf_settings.api_settings.DEFAULT_THROTTLE_RATES)
+    calls = []
+    _mock_ai(monkeypatch, calls)
+    out = [post_explain(client, p).json()["source"] for p in _distinct_plans(client, 4)]
+    assert out == ["ai", "ai", "ai", "template"] and len(calls) == 3
+
+
+def test_cached_and_no_key_requests_do_not_use_the_limit(client, monkeypatch):
+    plan = plan_for(client)
+    for _ in range(8):  # no key: template, never counted
+        assert post_explain(client, plan).json()["source"] == "template"
+    calls = []
+    _mock_ai(monkeypatch, calls)
+    for _ in range(8):  # same plan + language: one real call, the rest from the cache
+        assert post_explain(client, plan).json()["source"] == "ai"
+    assert len(calls) == 1
+
+
+# ---------------------------------------------------------------- health check
+
+def test_healthz(client):
+    res = client.get("/healthz")
+    assert res.status_code == 200 and res.json() == {"status": "ok"}
