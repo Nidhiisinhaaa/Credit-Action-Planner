@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fetchPlan, type Action, type ActionType, type Plan, type PlanRequest } from '../api'
+import { fetchPlan, type Action, type ActionType, type Plan, type PlanRequest, type UnpaidItem } from '../api'
 import { flattenServerErrors } from '../form'
 import { dateLabel, inr, relativeDay } from '../format'
 import type { SavedPlan } from '../tracking'
@@ -84,8 +84,9 @@ export function PlanView({ plan: basePlan, request, saved, onSave, onOpenTracker
 
       {shortfall && (
         <Callout tone="error" title={`You're ${inr(plan.shortfall)} short of this month's dues`}>
-          Pay what you can in the order below, and call your lender before the due date. Asking early
-          usually goes better than a silent missed payment.
+          {plan.unpaid && plan.unpaid.length > 0 && <UnpaidList items={plan.unpaid} />}
+          Pay what you can in the order below, and call each lender before the due date. Asking early
+          usually goes better than a silent missed payment. A part payment may still be reported as missed.
         </Callout>
       )}
 
@@ -96,7 +97,7 @@ export function PlanView({ plan: basePlan, request, saved, onSave, onOpenTracker
         </div>
       ) : (
         <ol className={`space-y-4 transition-opacity ${updating ? 'opacity-60' : ''}`} aria-label="Actions, most important first" aria-busy={updating}>
-          {plan.actions.map((a) => <ActionCard key={a.rank} action={a} today={plan.today} />)}
+          {plan.actions.map((a) => <ActionCard key={a.rank} action={a} today={plan.today} unpaid={plan.unpaid} />)}
         </ol>
       )}
 
@@ -205,7 +206,23 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
   )
 }
 
-function ActionCard({ action: a, today }: { action: Action; today: string }) {
+/** Each overdue amount, EMI or minimum due left unpaid, with its amount and date. */
+export function UnpaidList({ items }: { items: UnpaidItem[] }) {
+  return (
+    <ul className="tabular my-2 space-y-1" aria-label="Still unpaid after this plan">
+      {items.map((u) => (
+        <li key={`${u.account}-${u.kind}`}>
+          <span className="font-semibold">{inr(u.unpaid)}</span> {u.kind} on {u.account}
+          {Number(u.paid) > 0 && <span className="text-muted"> ({inr(u.paid)} of {inr(u.amount_due)} paid)</span>}
+          {' · '}
+          {u.kind === 'overdue' ? 'already late' : `due ${dateLabel(u.due_date)}`}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function ActionCard({ action: a, today, unpaid }: { action: Action; today: string; unpaid?: UnpaidItem[] }) {
   const isPayment = ['pay_overdue', 'pay_due', 'reduce_utilisation'].includes(a.type)
   return (
     <li className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
@@ -241,7 +258,15 @@ function ActionCard({ action: a, today }: { action: Action; today: string }) {
             </p>
           </div>
 
-          <p className="mt-3 text-sm text-muted">{a.reason}</p>
+          {a.type === 'contact_lender' && unpaid && unpaid.length > 0 ? (
+            <div className="mt-3 text-sm text-muted">
+              <p>Still unpaid after this plan:</p>
+              <UnpaidList items={unpaid} />
+              <p>Call each lender before the due date to ask about a short extension or a payment plan, rather than silently missing the payment.</p>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-muted">{a.reason}</p>
+          )}
 
           {a.utilisation_before !== null && a.utilisation_before !== a.utilisation_after && (
             <div className="mt-4">

@@ -82,6 +82,20 @@ class Action:
     account: Optional[str] = None
     utilisation_before: Optional[Decimal] = None  # percent, 1 dp
     utilisation_after: Optional[Decimal] = None
+    account_type: Optional[str] = None  # card | loan
+    amount_due: Optional[Decimal] = None  # overdue/EMI/minimum due: the full amount owed
+
+
+@dataclass(frozen=True)
+class UnpaidItem:
+    """An overdue amount, EMI or minimum due that this month's cash does not fully cover."""
+    account: str
+    account_type: str  # card | loan
+    kind: str  # overdue | minimum due | EMI
+    amount_due: Decimal
+    paid: Decimal
+    unpaid: Decimal
+    due_date: date  # today for overdue amounts (already late)
 
 
 @dataclass(frozen=True)
@@ -104,9 +118,18 @@ class Plan:
     actions: list[Action]
     diagnosis: list[DiagnosisItem]
     notes: list[str]
+    unpaid: list[UnpaidItem] = field(default_factory=list)  # sum == shortfall
 
 
 # -------------------------------------------------------------------- helpers
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def format_day(d: date) -> str:
+    """date(2027, 1, 25) -> '25 Jan'."""
+    return f"{d.day} {_MONTHS[d.month - 1]}"
+
 
 def format_inr(amount: Decimal) -> str:
     """Indian grouping: 100000 -> '₹1,00,000'. Paise shown only if non-zero."""
@@ -294,6 +317,7 @@ def build_plan(inp: PlanInput) -> Plan:
         return _pct(balances[name], cards[name].limit) if name in cards else None
 
     required_total = ZERO
+    unpaid: list[UnpaidItem] = []
 
     # Step 1: overdue amounts, oldest first (overdue_since, else due_date after dated ones).
     overdue = sorted((a for a in [*inp.cards, *inp.loans] if a.overdue_amount > 0),
@@ -302,13 +326,23 @@ def build_plan(inp: PlanInput) -> Plan:
         before = card_util(acct.name)
         paid, required = pay_card_or_loan(acct.name, acct.overdue_amount)
         required_total += required
+        kind_of = "card" if acct.name in cards else "loan"
+        if paid < required:
+            unpaid.append(UnpaidItem(acct.name, kind_of, "overdue", required, paid,
+                                     required - paid, today))
         if paid > 0:
+            if paid < required:
+                title = f"Clear {format_inr(paid)} of the {format_inr(required)} overdue on {acct.name}"
+                reason = (f"{format_inr(required - paid)} is still overdue, so this may still be "
+                          "reported as a missed payment. Call the lender today.")
+            else:
+                title = f"Clear {format_inr(paid)} overdue on {acct.name}"
+                reason = ("This is already late. Paying it today helps avoid a longer delay being "
+                          "reported; payment history matters most.")
             drafts.append(dict(
                 type="pay_overdue", account=acct.name, amount=paid, do_by_date=today,
-                title=f"Clear {format_inr(paid)} overdue on {acct.name}",
-                reason="This is already late. Paying it today stops it being reported "
-                       "as a longer delay; payment history matters most.",
-                impact=HIGH, utilisation_before=before, utilisation_after=card_util(acct.name)))
+                title=title, reason=reason, impact=HIGH, account_type=kind_of, amount_due=required,
+                utilisation_before=before, utilisation_after=card_util(acct.name)))
 
     # Step 2: current EMIs and minimum dues, earliest due date first.
     dues = [(c, c.minimum_due) for c in inp.cards if c.minimum_due > 0]
@@ -318,15 +352,24 @@ def build_plan(inp: PlanInput) -> Plan:
         before = card_util(acct.name)
         paid, required = pay_card_or_loan(acct.name, amount)
         required_total += required
+        label = "minimum due" if acct.name in cards else "EMI"
+        kind_of = "card" if acct.name in cards else "loan"
+        do_by = max(acct.due_date, today)
+        if paid < required:
+            unpaid.append(UnpaidItem(acct.name, kind_of, label, required, paid, required - paid, do_by))
         if paid > 0:
-            label = "minimum due" if acct.name in cards else "EMI"
+            if paid < required:
+                when = "today" if do_by == today else f"before {format_day(do_by)}"
+                title = f"Pay {format_inr(paid)} of the {format_inr(required)} {label} on {acct.name}"
+                reason = (f"{format_inr(required - paid)} is still unpaid, so this may still be "
+                          f"reported as missed. Call the lender {when}.")
+            else:
+                title = f"Pay {format_inr(paid)} {label} on {acct.name}"
+                reason = f"Paying the {label} on time keeps this account from being reported late."
             drafts.append(dict(
-                type="pay_due", account=acct.name, amount=paid,
-                do_by_date=max(acct.due_date, today),
-                title=f"Pay {format_inr(paid)} {label} on {acct.name}",
-                reason=f"Paying the {label} on time keeps this account from being "
-                       "reported late.",
-                impact=HIGH, utilisation_before=before, utilisation_after=card_util(acct.name)))
+                type="pay_due", account=acct.name, amount=paid, do_by_date=do_by,
+                title=title, reason=reason, impact=HIGH, account_type=kind_of, amount_due=required,
+                utilisation_before=before, utilisation_after=card_util(acct.name)))
 
     shortfall = max(required_total - (cash - remaining), ZERO)
 
@@ -372,7 +415,7 @@ def build_plan(inp: PlanInput) -> Plan:
             title=f"Pay {format_inr(amount)} extra on {name}",
             reason=f"Brings {name} from {_rate(before)}% to {_rate(after)}% used. Pay before the "
                    "statement date so the lower balance is what gets reported.",
-            impact=HIGH if before is not None and before > 50 else MEDIUM,
+            impact=HIGH if before is not None and before > 50 else MEDIUM, account_type="card",
             utilisation_before=before, utilisation_after=after))
 
     notes: list[str] = []
@@ -389,9 +432,11 @@ def build_plan(inp: PlanInput) -> Plan:
         drafts.append(dict(
             type="contact_lender", account=None, amount=shortfall, do_by_date=today,
             title=f"Call your lender about the {format_inr(shortfall)} gap",
-            reason="Your cash does not cover all dues. Contact the lender before the due "
-                   "date to ask about a short extension or restructuring, rather than "
-                   "silently missing the payment.",
+            reason="Still unpaid after this plan: " + "; ".join(
+                f"{format_inr(u.unpaid)} {u.kind} on {u.account} "
+                + ("(already late)" if u.kind == "overdue" else f"(due {format_day(u.due_date)})")
+                for u in unpaid) + ". Call each lender before the due date to ask about a short "
+                "extension or a payment plan, rather than silently missing the payment.",
             impact=HIGH))
 
     for issue in inp.report_issues:
@@ -422,6 +467,7 @@ def build_plan(inp: PlanInput) -> Plan:
                       "month's dues are covered on time.")
         drafts.append(dict(
             type="use_leftover", account=target.name if target else None, amount=remaining,
+            account_type="card" if target else None,
             do_by_date=None, title=f"{format_inr(remaining)} left over",
             reason=reason, impact=LOW))
 
@@ -430,4 +476,4 @@ def build_plan(inp: PlanInput) -> Plan:
         today=today, cash_available=cash, allocated=cash - remaining, unallocated=remaining,
         shortfall=shortfall, overall_utilisation_before=overall_before,
         overall_utilisation_after=_overall(balances, inp.cards),
-        actions=actions, diagnosis=_diagnose(inp, shortfall), notes=notes)
+        actions=actions, diagnosis=_diagnose(inp, shortfall), notes=notes, unpaid=unpaid)

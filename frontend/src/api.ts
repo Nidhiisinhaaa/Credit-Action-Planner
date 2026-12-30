@@ -60,6 +60,20 @@ export interface Action {
   account: string | null
   utilisation_before: string | null
   utilisation_after: string | null
+  account_type?: 'card' | 'loan' | null
+  /** Overdue/EMI/minimum due steps: the full amount owed. Less than `amount` = partial payment. */
+  amount_due?: string | null
+}
+
+/** An overdue amount, EMI or minimum due this month's cash does not fully cover. */
+export interface UnpaidItem {
+  account: string
+  account_type: 'card' | 'loan'
+  kind: 'overdue' | 'minimum due' | 'EMI'
+  amount_due: string
+  paid: string
+  unpaid: string
+  due_date: string
 }
 
 export interface DiagnosisItem {
@@ -81,6 +95,8 @@ export interface Plan {
   diagnosis: DiagnosisItem[]
   notes: string[]
   impact_note: string
+  /** Sums to `shortfall`. Missing in plans saved before this field existed. */
+  unpaid?: UnpaidItem[]
 }
 
 /** Server validation errors, nested like the request: {"cards": [{}, {"balance": ["..."]}]} */

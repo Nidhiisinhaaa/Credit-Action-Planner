@@ -1,5 +1,6 @@
 """'Explain simply' tests. These never call a real LLM: a guard fails any attempt."""
 import copy
+import json
 import re
 from datetime import date
 
@@ -108,8 +109,8 @@ def test_llm_receives_only_the_plan(monkeypatch):
     plan = {"actions": [{"rank": 1, "type": "pay_due", "title": "Pay EMI", "secret": "x"}],
             "shortfall": "0", "unallocated": "0", "notes": [], "cards": ["should not leak"]}
     ex.explain(plan, "hi", llm=spy)
-    assert set(seen["payload"]) == {"actions", "shortfall", "unallocated", "notes"}
-    assert "secret" not in seen["payload"]["actions"][0]
+    assert set(seen["payload"]) == {"actions", "money_falls_short"}
+    assert set(seen["payload"]["actions"][0]) == {"rank", "type", "impact", "account", "partial"}
     assert seen["language"] == "hi"
 
 
@@ -308,9 +309,11 @@ def test_cache_is_per_language(monkeypatch):
 def _distinct_plans(client, n):
     base = plan_for(client)
     plans = []
-    for i in range(n):  # different titles -> different cache keys -> each would call the LLM
+    for i in range(n):  # different steps -> different cache keys -> each would call the LLM
         p = copy.deepcopy(base)
-        p["actions"][0]["title"] = f"Variant {chr(65 + i)}"
+        last = p["actions"][-1]["rank"]
+        p["actions"] += [{"rank": last + k + 1, "type": "raise_dispute", "title": "Dispute",
+                          "amount": None, "do_by_date": None, "impact": "Medium"} for k in range(i)]
         plans.append(p)
     return plans
 
@@ -370,3 +373,76 @@ def test_cached_and_no_key_requests_do_not_use_the_limit(client, monkeypatch):
 def test_healthz(client):
     res = client.get("/healthz")
     assert res.status_code == 200 and res.json() == {"status": "ok"}
+
+
+# ---------------------------------------------------------------- privacy: labels, not names
+
+def _bank_plan():
+    from tests.test_partial import bank_case
+    from planner.engine import build_plan
+    from planner.serializers import plan_to_dict
+    return json.loads(json.dumps(plan_to_dict(build_plan(bank_case()))))
+
+
+NAMES = ("HDFC Regalia", "ICICI Amazon Pay", "SBI Card", "SBI Personal Loan", "HDFC Car Loan",
+         "HDFC", "ICICI", "SBI")
+
+
+def test_payload_has_labels_no_names_amounts_or_dates():
+    import json
+    plan = _bank_plan()
+    plan["notes"] = ["Trade-off: we put extra money on ICICI Amazon Pay, not SBI Card."]
+    payload = ex.llm_payload(plan)
+    assert set(payload) == {"actions", "money_falls_short"}  # notes can name unlabelled accounts
+    text = json.dumps(payload, ensure_ascii=False)
+    assert not any(n in text for n in NAMES)
+    assert not any(k in text for k in ("2600", "4200", "2027", "₹", "title", "reason", "amount"))
+    assert [a["account"] for a in payload["actions"]] == [
+        "Card 1", "Card 2", "Loan 1", "Loan 1", "Loan 2", "Card 1", "Card 2", None]
+    assert [a["partial"] for a in payload["actions"]] == [False] * 6 + [True, False]
+    assert payload["money_falls_short"] is True
+
+
+def test_reply_labels_are_turned_back_into_names(client, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    plan = _bank_plan()
+    monkeypatch.setattr(ex, "call_groq", fake_llm(
+        summary="Start with Card 1, then Loan 1.",
+        texts={7: "This pays only part of the Card 2 due. Call the lender."}))
+    out = post_explain(client, plan).json()
+    assert out["source"] == "ai"
+    assert out["summary"] == "Start with HDFC Regalia, then SBI Personal Loan."
+    assert out["steps"][6]["text"] == "This pays only part of the ICICI Amazon Pay due. Call the lender."
+
+
+def test_unknown_label_with_a_digit_is_rejected(client, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(ex, "call_groq", fake_llm(summary="Pay Card 9 first."))
+    assert post_explain(client, _bank_plan()).json()["source"] == "template"
+
+
+def test_same_shape_different_names_share_one_call_but_keep_their_names(client, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    calls = []
+    def llm(payload, language, api_key, model):
+        calls.append(1)
+        return fake_llm(summary="Card 1 comes first.")(payload, language, api_key, model)
+    monkeypatch.setattr(ex, "call_groq", llm)
+    a = _bank_plan()
+    b = json.loads(json.dumps(a).replace("HDFC Regalia", "Axis Flipkart"))
+    assert post_explain(client, a).json()["summary"] == "HDFC Regalia comes first."
+    assert post_explain(client, b).json()["summary"] == "Axis Flipkart comes first."
+    assert len(calls) == 1
+
+
+def test_partial_step_gets_partial_template_text(client):
+    out = post_explain(client, _bank_plan()).json()
+    assert out["source"] == "template"
+    assert "still unpaid" in out["steps"][6]["text"] and "reported as missed" in out["steps"][6]["text"]
+    assert "stays on time" in out["steps"][5]["text"]  # full payment keeps the normal text
+    hi = post_explain(client, _bank_plan(), "hi").json()
+    assert "बकाया" in hi["steps"][6]["text"]
+
+
+def test_prompt_forbids_saying_partial_prevents_reporting():
+    assert "Never say a partial payment prevents late reporting" in ex.SYSTEM_PROMPT

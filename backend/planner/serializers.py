@@ -173,6 +173,10 @@ def plan_to_dict(plan: Plan) -> dict:
         out[key] = _rupees(getattr(plan, key))
     for action, src in zip(out["actions"], plan.actions):
         action["amount"] = _rupees(src.amount)
+        action["amount_due"] = _rupees(src.amount_due)
+    for item, src in zip(out["unpaid"], plan.unpaid):
+        for key in ("amount_due", "paid", "unpaid"):
+            item[key] = _rupees(getattr(src, key))
     out["impact_note"] = IMPACT_NOTE
     return out
 
@@ -194,6 +198,8 @@ class PlanActionSerializer(serializers.Serializer):
     account = serializers.CharField(max_length=40, allow_null=True, required=False)
     utilisation_before = serializers.CharField(max_length=10, allow_null=True, required=False)
     utilisation_after = serializers.CharField(max_length=10, allow_null=True, required=False)
+    account_type = serializers.ChoiceField(choices=("card", "loan"), allow_null=True, required=False)
+    amount_due = serializers.CharField(max_length=20, allow_null=True, required=False)
 
 
 class FinishedPlanSerializer(serializers.Serializer):

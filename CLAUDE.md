@@ -28,8 +28,8 @@
   4) leftover = unallocated + suggestion.
 - Every card payment reduces its balance. Never pay > cash or > balance. Overdue is separate from
   minimum_due/EMI. `overdue_since` later than today -> ValueError (API: field error).
-- Steps 1+2 not covered -> `shortfall` + "contact lender" action. Util card != highest-interest
-  card -> trade-off note. >=3 applications -> pause action. Each report issue -> dispute action.
+- Shortfall = sum of `unpaid` items; "contact lender" lists them. Partial step: "Pay ₹X of the ₹Y ...",
+  rest may still be reported (never "prevents"). Util card != highest-interest card -> trade-off note. >=3 applications -> pause action. Each report issue -> dispute action.
 - Zero limit/balance, no cards, no cash must not crash; zero-limit cards excluded from utilisation.
   Overdue do_by = today. EMI/min due do_by = due_date (or today if past).
 
@@ -45,7 +45,7 @@
 - Footer: "Educational tool, not financial advice". Never ask for PAN, Aadhaar, card numbers, logins.
 - LLM (explain.py, POST /api/explain {plan, language en|hi}): CAP_LLM_PROVIDER groq (GROQ_API_KEY,
   openai/gpt-oss-120b) | anthropic; CAP_LLM_MODEL. Sees only the finished plan, writes words only;
-  reject unless ranks match + no digits/₹/money words; key/429/offline/>5s -> template. Click-only, cached. Limits 5/min/IP + 80/day (real calls only).
+  gets rank/type/impact/partial + labels "Card 1" only (names restored server-side); reject unless ranks match + no digits/₹/money words (labels exempt); key/429/offline/>5s -> template. Click-only, cached. Limits 5/min/IP + 80/day (real calls only).
 
 ## Workflow
 - One branch + PR per phase into main (github.com/Nidhiisinhaaa/Credit-Action-Planner); user merges.
@@ -55,5 +55,5 @@
   never call a real LLM in tests (mocks + guard; keys empty). No deploy steps.
 - No deploys/deletions without asking. Few deps. Each phase: all tests, update this file, STOP till "next".
 
-## Phases 1-5 + extras DONE (PRs #1-#10). Overall-usage severity <- IN REVIEW. Design: paper bg,
+## Phases 1-5 + extras DONE (PRs #1-#10). Severity #11, partial/unpaid/privacy <- IN REVIEW. Design: paper bg,
 teal accent #0e6b57, Fraunces + Inter, en-IN ₹. What-if: words only, no points. Tests: engine base cards A 45k/50k, B 40k/1L, C 20k/1L, TODAY 2027-01-05; overdue-EMI tests use emi=0.
